@@ -3,10 +3,10 @@ import type { DriveFileWithPath } from '../drive/types';
 import type { PhotoPair } from './pairing';
 import {
   BYTES_PER_GB,
+  BYTES_PER_MB,
   calculateDecisionPendingDeleteBytes,
   calculateDecisionPendingDeleteCount,
-  formatCompactFileSize,
-  formatGigabytes,
+  formatFileSize,
   parseFileSizeBytes,
   sumFileSizesBytes,
 } from './storageStats';
@@ -78,15 +78,15 @@ describe('storageStats', () => {
     expect(calculateDecisionPendingDeleteCount(rawOnly, 'discard')).toBe(1);
   });
 
-  it('formatGigabytes 與 formatCompactFileSize 格式化正確', () => {
-    expect(formatGigabytes(0)).toBe('0.0 GB');
-    expect(formatGigabytes(-100)).toBe('0.0 GB');
-    expect(formatGigabytes(BYTES_PER_GB * 1.25)).toBe('1.3 GB');
-    expect(formatGigabytes(BYTES_PER_GB * 0.5)).toBe('0.5 GB');
-
-    expect(formatCompactFileSize(500)).toBe('500 B');
-    expect(formatCompactFileSize(2048)).toBe('2 KB');
-    expect(formatCompactFileSize(24 * 1024 * 1024)).toBe('24.0 MB');
-    expect(formatCompactFileSize(BYTES_PER_GB * 1.5)).toBe('1.50 GB');
+  it('formatFileSize 在 1GB 以下顯示 MB、1GB 以上顯示 GB 且保留一位小數', () => {
+    expect(formatFileSize(0)).toBe('0.0 MB');
+    expect(formatFileSize(-100)).toBe('0.0 MB');
+    expect(formatFileSize(Number.NaN)).toBe('0.0 MB');
+    expect(formatFileSize(500 * 1024)).toBe('0.5 MB');
+    expect(formatFileSize(Math.round(31.9 * BYTES_PER_MB))).toBe('31.9 MB');
+    expect(formatFileSize(512 * BYTES_PER_MB)).toBe('512.0 MB');
+    expect(formatFileSize(BYTES_PER_GB)).toBe('1.0 GB');
+    expect(formatFileSize(BYTES_PER_GB * 1.25)).toBe('1.3 GB');
+    expect(formatFileSize(BYTES_PER_GB * 10.54)).toBe('10.5 GB');
   });
 });

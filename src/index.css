@@ -25,6 +25,11 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  touch-action: manipulation;
+}
+
 body {
   margin: 0;
   font-family:
@@ -139,6 +144,7 @@ code {
   font-weight: 600;
   padding: 9px 16px;
   cursor: pointer;
+  touch-action: manipulation;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -499,6 +505,7 @@ code {
   background: #0f1117;
   color: #f3f5f9;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .sort-auth-banner {
@@ -627,6 +634,7 @@ code {
   font-size: 0.84rem;
   font-weight: 600;
   cursor: pointer;
+  touch-action: manipulation;
   transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
@@ -764,6 +772,8 @@ code {
   justify-content: center;
   padding: 12px 16px;
   overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
 }
 
 .sort-photo-stage {
@@ -787,6 +797,7 @@ code {
   display: flex;
   align-items: center;
   justify-content: center;
+  touch-action: none;
   will-change: transform;
 }
 
@@ -1024,12 +1035,15 @@ code {
   align-items: center;
   justify-content: center;
   gap: 2px;
+  min-width: 44px;
+  min-height: 54px;
   border-radius: 12px;
   border: 1px solid transparent;
   padding: 10px 18px;
   font-size: 0.98rem;
   font-weight: 700;
   cursor: pointer;
+  touch-action: manipulation;
   transition: transform 0.08s ease, background-color 0.12s ease, border-color 0.12s ease;
 }
 
@@ -1308,15 +1322,17 @@ code {
   }
 
   .sort-btn {
+    min-height: 48px;
     padding: 10px 10px;
     font-size: 0.9rem;
   }
 
   .sort-btn-undo {
     width: 100%;
+    min-height: 44px;
     flex-direction: row;
     gap: 8px;
-    padding: 7px 12px;
+    padding: 8px 12px;
   }
 }
 
@@ -1772,6 +1788,8 @@ code {
 
 .review-modal-no-preview {
   height: 140px;
+  flex-direction: column;
+  gap: 10px;
   color: #94a3b8;
   font-size: 0.9rem;
 }
@@ -1829,5 +1847,84 @@ code {
   .review-grid {
     grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
     gap: 10px;
+  }
+}
+
+/* ==================== 任務 005：根資料夾層級確認與觸控裝置增強 ==================== */
+.picker-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.picker-modal-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 22px;
+  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.picker-modal-card h3 {
+  margin: 0;
+  font-size: 1.12rem;
+  color: var(--text);
+}
+
+.picker-modal-message {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.picker-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.empty-state-wrong-layer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.empty-state-warning-text {
+  margin: 0;
+  color: var(--warning-text);
+  font-weight: 600;
+  max-width: 520px;
+}
+
+.empty-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+@media (pointer: coarse) {
+  .sort-tool-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 14px;
+  }
+
+  .sort-btn {
+    min-height: 56px;
   }
 }

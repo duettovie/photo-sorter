@@ -26,7 +26,11 @@ import {
   type RescueDecision,
 } from '../logic/pendingReview';
 import { toLargeThumbnailUrl } from '../logic/photoMeta';
-import { formatCompactFileSize, formatGigabytes } from '../logic/storageStats';
+import {
+  resolvePreviewSource,
+  type JpgBlobPreviewState,
+} from '../logic/previewFallback';
+import { formatFileSize } from '../logic/storageStats';
 import type { RootFolderConfig } from '../storage/rootFolder';
 
 interface ReviewScreenProps {
@@ -57,6 +61,7 @@ interface ReviewTileProps {
   group: PendingDeleteGroup;
   metadataOverrides: Record<string, DriveFile>;
   failedThumbIds: Record<string, boolean>;
+  thumbRetryVersion: number;
   arwPreviewEntry?: ArwPreviewEntry;
   onRequestRefreshThumb: (fileId: string) => void;
   onRequestArwPreview: (fileId: string) => void;
@@ -67,6 +72,7 @@ function ReviewTile({
   group,
   metadataOverrides,
   failedThumbIds,
+  thumbRetryVersion,
   arwPreviewEntry,
   onRequestRefreshThumb,
   onRequestArwPreview,
@@ -91,9 +97,17 @@ function ReviewTile({
   const isThumbFailed = Boolean(
     resolvedPreviewFile && failedThumbIds[resolvedPreviewFile.id],
   );
-  const isRawOnly = group.kind === 'raw_only' && Boolean(group.raw);
-  const needsArwEmbedded =
-    isRawOnly && (!driveThumbUrl || isThumbFailed);
+
+  const previewResolution = resolvePreviewSource({
+    driveThumbUrl,
+    isDriveThumbFailed: isThumbFailed,
+    hasRaw: Boolean(group.raw),
+    arwEntry: arwPreviewEntry,
+    hasJpg: Boolean(group.jpg),
+    allowJpgBlobFallback: false,
+  });
+
+  const needsArwEmbedded = previewResolution.kind === 'arw_loading';
 
   // 捲動進入可視範圍附近才觸發 2.5MB 的 ARW 內嵌預覽 Range 請求，節省流量與記憶體
   useEffect(() => {
@@ -126,7 +140,7 @@ function ReviewTile({
   }, [group.raw, isVisible, needsArwEmbedded, onRequestArwPreview]);
 
   const kindLabel = getPendingGroupKindLabel(group.kind);
-  const sizeText = formatCompactFileSize(getPendingGroupSizeBytes(group));
+  const sizeText = formatFileSize(getPendingGroupSizeBytes(group));
 
   return (
     <button
@@ -136,12 +150,14 @@ function ReviewTile({
       onClick={() => onSelect(group)}
     >
       <div className="review-tile-media">
-        {driveThumbUrl && !isThumbFailed ? (
+        {previewResolution.kind === 'drive_thumb' ? (
           <img
-            src={driveThumbUrl}
+            key={`${resolvedPreviewFile?.id}:${previewResolution.url}:${thumbRetryVersion}`}
+            src={previewResolution.url}
             alt={group.stem}
             loading="lazy"
             decoding="async"
+            referrerPolicy="no-referrer"
             className="review-tile-img"
             onError={() => {
               if (resolvedPreviewFile) {
@@ -149,22 +165,18 @@ function ReviewTile({
               }
             }}
           />
-        ) : needsArwEmbedded ? (
-          arwPreviewEntry?.status === 'ready' ? (
-            <img
-              src={arwPreviewEntry.url}
-              alt={group.stem}
-              decoding="async"
-              className="review-tile-img"
-            />
-          ) : arwPreviewEntry?.status === 'unavailable' ? (
-            <div className="review-tile-fallback">無法預覽</div>
-          ) : (
-            <div className="review-tile-fallback">
-              <div className="review-mini-spinner" aria-hidden="true" />
-              <span>讀取 RAW 預覽…</span>
-            </div>
-          )
+        ) : previewResolution.kind === 'arw_ready' ? (
+          <img
+            src={previewResolution.url}
+            alt={group.stem}
+            decoding="async"
+            className="review-tile-img"
+          />
+        ) : previewResolution.kind === 'arw_loading' ? (
+          <div className="review-tile-fallback">
+            <div className="review-mini-spinner" aria-hidden="true" />
+            <span>讀取 RAW 預覽…</span>
+          </div>
         ) : (
           <div className="review-tile-fallback">無法預覽</div>
         )}
@@ -202,7 +214,14 @@ export function ReviewScreen({
     Record<string, DriveFile>
   >({});
   const [failedThumbIds, setFailedThumbIds] = useState<Record<string, boolean>>({});
+  const [thumbRetryVersion, setThumbRetryVersion] = useState(0);
   const refreshedThumbIdsRef = useRef<Set<string>>(new Set());
+
+  // 點開大圖時的完整 JPG 下載備案狀態（僅大圖使用，縮圖格絕不下載完整 JPG）
+  const [modalJpgBlob, setModalJpgBlob] = useState<{
+    fileId: string;
+    state: JpgBlobPreviewState;
+  } | null>(null);
 
   // 全部丟進垃圾桶狀態
   const [showTrashConfirm, setShowTrashConfirm] = useState(false);
@@ -347,6 +366,8 @@ export function ReviewScreen({
         setMetadataOverrides((prev) => ({ ...prev, [fileId]: fresh }));
         if (!fresh.thumbnailLink) {
           setFailedThumbIds((prev) => ({ ...prev, [fileId]: true }));
+        } else {
+          setThumbRetryVersion((version) => version + 1);
         }
       } catch {
         setFailedThumbIds((prev) => ({ ...prev, [fileId]: true }));
@@ -544,29 +565,109 @@ export function ReviewScreen({
     return findMatchingJpgForStem(selectedGroup.stem, jpgFolderFiles);
   }, [jpgFolderFiles, selectedGroup]);
 
-  const selectedPreviewSrc = useMemo(() => {
+  const selectedPreviewTarget = selectedGroup
+    ? (selectedGroup.jpg ?? selectedGroup.raw)
+    : undefined;
+  const selectedResolvedTarget = selectedPreviewTarget
+    ? metadataOverrides[selectedPreviewTarget.id]
+      ? { ...selectedPreviewTarget, ...metadataOverrides[selectedPreviewTarget.id] }
+      : selectedPreviewTarget
+    : undefined;
+  const selectedDriveThumbUrl = toLargeThumbnailUrl(
+    selectedResolvedTarget?.thumbnailLink,
+    800,
+  );
+  const isSelectedThumbFailed = Boolean(
+    selectedResolvedTarget && failedThumbIds[selectedResolvedTarget.id],
+  );
+  const selectedArwEntry = selectedGroup?.raw
+    ? arwPreviewSnapshot.get(selectedGroup.raw.id)
+    : undefined;
+  const selectedPreviewResolution = useMemo(() => {
     if (!selectedGroup) {
-      return null;
+      return { kind: 'unavailable' as const };
     }
-    const target = selectedGroup.jpg ?? selectedGroup.raw;
-    if (!target) {
-      return null;
+    const jpgBlobState: JpgBlobPreviewState =
+      selectedGroup.jpg && modalJpgBlob?.fileId === selectedGroup.jpg.id
+        ? modalJpgBlob.state
+        : { status: 'idle' };
+
+    return resolvePreviewSource({
+      driveThumbUrl: selectedDriveThumbUrl,
+      isDriveThumbFailed: isSelectedThumbFailed,
+      hasRaw: Boolean(selectedGroup.raw),
+      arwEntry: selectedArwEntry,
+      hasJpg: Boolean(selectedGroup.jpg),
+      allowJpgBlobFallback: true,
+      jpgBlobState,
+    });
+  }, [
+    isSelectedThumbFailed,
+    modalJpgBlob,
+    selectedArwEntry,
+    selectedDriveThumbUrl,
+    selectedGroup,
+  ]);
+
+  // 點開大圖時若縮圖失敗且有 RAW，以高優先權載入 ARW 內嵌預覽
+  useEffect(() => {
+    if (
+      selectedGroup?.raw &&
+      selectedPreviewResolution.kind === 'arw_loading'
+    ) {
+      arwPreviewLoader.request(selectedGroup.raw.id, 'high');
     }
-    const resolved = metadataOverrides[target.id]
-      ? { ...target, ...metadataOverrides[target.id] }
-      : target;
-    const thumb = toLargeThumbnailUrl(resolved.thumbnailLink, 800);
-    if (thumb && !failedThumbIds[resolved.id]) {
-      return thumb;
+  }, [arwPreviewLoader, selectedGroup, selectedPreviewResolution.kind]);
+
+  // 點開大圖時若縮圖與 ARW 預覽都不可用且有 JPG，下載完整 JPG 作為最後備案
+  const modalFallbackJpgId =
+    selectedGroup?.jpg &&
+    (!selectedDriveThumbUrl || isSelectedThumbFailed) &&
+    (!selectedGroup.raw || selectedArwEntry?.status === 'unavailable')
+      ? selectedGroup.jpg.id
+      : null;
+
+  useEffect(() => {
+    if (!modalFallbackJpgId) {
+      return;
     }
-    if (selectedGroup.kind === 'raw_only' && selectedGroup.raw) {
-      const arwEntry = arwPreviewSnapshot.get(selectedGroup.raw.id);
-      if (arwEntry?.status === 'ready') {
-        return arwEntry.url;
+
+    const controller = new AbortController();
+    let createdUrl: string | null = null;
+    let active = true;
+
+    setModalJpgBlob({ fileId: modalFallbackJpgId, state: { status: 'loading' } });
+
+    void driveClient
+      .downloadFileBlob(modalFallbackJpgId, controller.signal)
+      .then((blob) => {
+        if (!active) {
+          return;
+        }
+        createdUrl = URL.createObjectURL(blob);
+        setModalJpgBlob({
+          fileId: modalFallbackJpgId,
+          state: { status: 'ready', url: createdUrl },
+        });
+      })
+      .catch(() => {
+        if (!active || controller.signal.aborted) {
+          return;
+        }
+        setModalJpgBlob({
+          fileId: modalFallbackJpgId,
+          state: { status: 'unavailable' },
+        });
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
       }
-    }
-    return null;
-  }, [arwPreviewSnapshot, failedThumbIds, metadataOverrides, selectedGroup]);
+    };
+  }, [driveClient, modalFallbackJpgId]);
 
   const trashPercent =
     trashProgress && trashProgress.total > 0
@@ -592,7 +693,7 @@ export function ReviewScreen({
             <div className="sort-progress-line">
               <span className="sort-progress-count">
                 {summary.groupCount} 組（{summary.fileCount} 個檔案，共{' '}
-                {formatGigabytes(summary.totalBytes)}）
+                {formatFileSize(summary.totalBytes)}）
               </span>
               {rescuedCount > 0 && (
                 <span className="sort-stat-chip sort-stat-keep">
@@ -623,7 +724,7 @@ export function ReviewScreen({
               className="btn btn-danger btn-sm"
               onClick={handleOpenTrashConfirm}
             >
-              全部丟進垃圾桶（{summary.fileCount} 個，{formatGigabytes(summary.totalBytes)}）
+              全部丟進垃圾桶（{summary.fileCount} 個，{formatFileSize(summary.totalBytes)}）
             </button>
           )}
         </div>
@@ -750,7 +851,7 @@ export function ReviewScreen({
                 {trashFinishedSummary && (
                   <p className="sort-complete-subtitle">
                     已將 {trashFinishedSummary.fileCount} 個檔案（共{' '}
-                    {formatGigabytes(trashFinishedSummary.totalBytes)}）移至 Drive
+                    {formatFileSize(trashFinishedSummary.totalBytes)}）移至 Drive
                     垃圾桶，30 天內都可以救回。
                   </p>
                 )}
@@ -833,7 +934,7 @@ export function ReviewScreen({
                     onClick={handleOpenTrashConfirm}
                   >
                     全部丟進垃圾桶（{summary.fileCount} 個檔案，
-                    {formatGigabytes(summary.totalBytes)}）
+                    {formatFileSize(summary.totalBytes)}）
                   </button>
                 </div>
 
@@ -844,6 +945,7 @@ export function ReviewScreen({
                       group={group}
                       metadataOverrides={metadataOverrides}
                       failedThumbIds={failedThumbIds}
+                      thumbRetryVersion={thumbRetryVersion}
                       arwPreviewEntry={
                         group.raw ? arwPreviewSnapshot.get(group.raw.id) : undefined
                       }
@@ -881,13 +983,38 @@ export function ReviewScreen({
                 </span>
               </div>
               <span className="review-tile-size">
-                {formatCompactFileSize(getPendingGroupSizeBytes(selectedGroup))}
+                {formatFileSize(getPendingGroupSizeBytes(selectedGroup))}
               </span>
             </div>
 
-            {selectedPreviewSrc ? (
+            {selectedPreviewResolution.kind === 'drive_thumb' ? (
               <div className="review-modal-preview">
-                <img src={selectedPreviewSrc} alt={selectedGroup.stem} />
+                <img
+                  key={`${selectedResolvedTarget?.id}:${selectedPreviewResolution.url}:${thumbRetryVersion}`}
+                  src={selectedPreviewResolution.url}
+                  alt={selectedGroup.stem}
+                  referrerPolicy="no-referrer"
+                  onError={() => {
+                    if (selectedResolvedTarget) {
+                      void handleRequestRefreshThumb(selectedResolvedTarget.id);
+                    }
+                  }}
+                />
+              </div>
+            ) : selectedPreviewResolution.kind === 'arw_ready' ||
+              selectedPreviewResolution.kind === 'jpg_blob_ready' ? (
+              <div className="review-modal-preview">
+                <img src={selectedPreviewResolution.url} alt={selectedGroup.stem} />
+              </div>
+            ) : selectedPreviewResolution.kind === 'arw_loading' ||
+              selectedPreviewResolution.kind === 'jpg_blob_loading' ? (
+              <div className="review-modal-preview review-modal-no-preview">
+                <div className="review-mini-spinner" aria-hidden="true" />
+                <span>
+                  {selectedPreviewResolution.kind === 'arw_loading'
+                    ? '讀取 RAW 預覽…'
+                    : '正在下載原圖預覽…'}
+                </span>
               </div>
             ) : (
               <div className="review-modal-preview review-modal-no-preview">
@@ -964,7 +1091,7 @@ export function ReviewScreen({
           >
             <h3>確認丟進 Drive 垃圾桶？</h3>
             <p className="review-confirm-lead">
-              {summary.fileCount} 個檔案，共 {formatGigabytes(summary.totalBytes)}
+              {summary.fileCount} 個檔案，共 {formatFileSize(summary.totalBytes)}
               ，丟進 Drive 垃圾桶，30 天內可以救回
             </p>
             <p className="review-modal-desc">

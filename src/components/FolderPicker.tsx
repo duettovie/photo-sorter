@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { DriveClient, DriveFile } from '../drive';
+import { inspectRootFolderCandidate } from '../logic/rootFolderGuard';
 import type { RootFolderConfig } from '../storage/rootFolder';
 
 interface BreadcrumbItem {
@@ -28,9 +29,16 @@ export function FolderPicker({
   const [breadcrumbs, setBreadcrumbs] = useState<BreadcrumbItem[]>([MY_DRIVE_ROOT]);
   const [subfolders, setSubfolders] = useState<DriveFile[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [checkingFolderId, setCheckingFolderId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    candidate: RootFolderConfig;
+    parent: RootFolderConfig | null;
+  } | null>(null);
 
   const currentFolder = breadcrumbs[breadcrumbs.length - 1];
+  const parentOfCurrentFolder =
+    breadcrumbs.length >= 2 ? breadcrumbs[breadcrumbs.length - 2] : null;
 
   const loadSubfolders = useCallback(
     async (folderId: string) => {
@@ -62,13 +70,46 @@ export function FolderPicker({
     setBreadcrumbs((prev) => prev.slice(0, index + 1));
   };
 
+  const handleCandidateSelect = async (
+    candidate: RootFolderConfig,
+    knownParent: RootFolderConfig | null,
+  ) => {
+    if (checkingFolderId) {
+      return;
+    }
+
+    setCheckingFolderId(candidate.id);
+    setError(null);
+    try {
+      const inspection = await inspectRootFolderCandidate(
+        driveClient,
+        candidate.id,
+        knownParent,
+      );
+      if (inspection.looksLikeImport) {
+        setPendingConfirm({
+          candidate,
+          parent: inspection.parentFolder,
+        });
+        return;
+      }
+      onSelect(candidate);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : '檢查資料夾內容時發生錯誤。';
+      setError(message);
+    } finally {
+      setCheckingFolderId(null);
+    }
+  };
+
   return (
     <section className="card">
       <div className="card-header">
         <div>
           <h2>選擇 Google Drive 根資料夾</h2>
           <p className="muted">
-            請從「我的雲端硬碟」選擇存放照片匯入資料夾的根資料夾（例如「相機」或「相機 測試」）。
+            請選『放匯入資料夾的那一層』，例如 <code>相機</code>，不要點進某一次的匯入資料夾。
           </p>
         </div>
         {onCancel && currentRootFolder && (
@@ -105,9 +146,17 @@ export function FolderPicker({
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => onSelect({ id: currentFolder.id, name: currentFolder.name })}
+            disabled={checkingFolderId !== null}
+            onClick={() =>
+              void handleCandidateSelect(
+                { id: currentFolder.id, name: currentFolder.name },
+                parentOfCurrentFolder,
+              )
+            }
           >
-            使用此資料夾作為根資料夾
+            {checkingFolderId === currentFolder.id
+              ? '檢查中…'
+              : '使用此資料夾作為根資料夾'}
           </button>
         </div>
       )}
@@ -157,15 +206,69 @@ export function FolderPicker({
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    onClick={() => onSelect({ id: folder.id, name: folder.name })}
+                    disabled={checkingFolderId !== null}
+                    onClick={() =>
+                      void handleCandidateSelect(
+                        { id: folder.id, name: folder.name },
+                        currentFolder,
+                      )
+                    }
                   >
-                    選取
+                    {checkingFolderId === folder.id ? '檢查中…' : '選取'}
                   </button>
                 </div>
               </li>
             );
           })}
         </ul>
+      )}
+
+      {pendingConfirm && (
+        <div
+          className="picker-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="確認根資料夾層級"
+          onClick={() => setPendingConfirm(null)}
+        >
+          <div
+            className="picker-modal-card"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3>這看起來是一次匯入資料夾</h3>
+            <p className="picker-modal-message">
+              {pendingConfirm.parent
+                ? `這個資料夾看起來是一次匯入，而不是根資料夾。要改選它的上一層『${pendingConfirm.parent.name}』嗎？`
+                : '這個資料夾看起來是一次匯入，而不是根資料夾。確定要使用這個資料夾嗎？'}
+            </p>
+            <div className="picker-modal-actions">
+              {pendingConfirm.parent && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    const target = pendingConfirm.parent!;
+                    setPendingConfirm(null);
+                    onSelect(target);
+                  }}
+                >
+                  改選上一層
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  const target = pendingConfirm.candidate;
+                  setPendingConfirm(null);
+                  onSelect(target);
+                }}
+              >
+                仍然使用這個資料夾
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </section>
   );

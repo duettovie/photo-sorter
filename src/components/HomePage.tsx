@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DriveClient } from '../drive';
 import {
+  inspectRootFolderCandidate,
+  type RootFolderInspection,
+} from '../logic/rootFolderGuard';
+import {
   scanImportFolders,
   type ImportFolderSummary,
   type ScanProgress,
 } from '../logic/scanner';
-import { formatGigabytes, sumFileSizesBytes } from '../logic/storageStats';
+import { formatFileSize, sumFileSizesBytes } from '../logic/storageStats';
 import type { RootFolderConfig } from '../storage/rootFolder';
 
 interface HomePageProps {
   driveClient: DriveClient;
   rootFolder: RootFolderConfig;
   onChangeRootFolder: () => void;
+  onSelectRootFolder: (folder: RootFolderConfig) => void;
   onSelectImport: (summary: ImportFolderSummary) => void;
   onOpenReview: (summary: ImportFolderSummary) => void;
 }
@@ -20,6 +25,7 @@ export function HomePage({
   driveClient,
   rootFolder,
   onChangeRootFolder,
+  onSelectRootFolder,
   onSelectImport,
   onOpenReview,
 }: HomePageProps) {
@@ -28,6 +34,8 @@ export function HomePage({
   const [progress, setProgress] = useState<ScanProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
+  const [rootLayerInspection, setRootLayerInspection] =
+    useState<RootFolderInspection | null>(null);
 
   // 避免快速切換根資料夾或重複掃描時舊請求覆蓋新結果
   const scanIdRef = useRef(0);
@@ -39,6 +47,7 @@ export function HomePage({
     setIsScanning(true);
     setError(null);
     setProgress(null);
+    setRootLayerInspection(null);
 
     try {
       const results = await scanImportFolders(
@@ -52,6 +61,15 @@ export function HomePage({
       );
       if (scanIdRef.current === currentScanId) {
         setSummaries(results);
+        if (results.length === 0) {
+          const inspection = await inspectRootFolderCandidate(
+            driveClient,
+            rootFolder.id,
+          ).catch(() => null);
+          if (scanIdRef.current === currentScanId) {
+            setRootLayerInspection(inspection);
+          }
+        }
       }
     } catch (err: unknown) {
       if (scanIdRef.current === currentScanId) {
@@ -138,9 +156,41 @@ export function HomePage({
 
           {visibleFolders.length === 0 ? (
             <div className="card empty-state">
-              {summaries.length === 0
-                ? '這個根資料夾底下目前沒有任何匯入資料夾。'
-                : '所有匯入資料夾都已整理完畢，且沒有待刪除檔案！'}
+              {summaries.length === 0 ? (
+                rootLayerInspection?.looksLikeImport ? (
+                  <div className="empty-state-wrong-layer">
+                    <p className="empty-state-warning-text">
+                      {rootLayerInspection.parentFolder
+                        ? `這個資料夾看起來是一次匯入，而不是根資料夾。要改選它的上一層『${rootLayerInspection.parentFolder.name}』嗎？`
+                        : '這個資料夾看起來是一次匯入，而不是根資料夾。請改選放匯入資料夾的那一層。'}
+                    </p>
+                    <div className="empty-state-actions">
+                      {rootLayerInspection.parentFolder && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() =>
+                            onSelectRootFolder(rootLayerInspection.parentFolder!)
+                          }
+                        >
+                          改選上一層
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={onChangeRootFolder}
+                      >
+                        更換根資料夾
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  '這個根資料夾底下目前沒有任何匯入資料夾。'
+                )
+              ) : (
+                '所有匯入資料夾都已整理完畢，且沒有待刪除檔案！'
+              )}
             </div>
           ) : (
             <div className="import-grid">
@@ -217,7 +267,7 @@ export function HomePage({
                             <span className="stat-delete-label">待刪除/</span>
                             <span className="stat-delete-value">
                               {item.pendingDeleteCount} 個檔案（
-                              {formatGigabytes(pendingDeleteBytes)}）
+                              {formatFileSize(pendingDeleteBytes)}）
                             </span>
                           </span>
                           <span className="stat-delete-action">複查 →</span>
