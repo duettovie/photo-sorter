@@ -8,9 +8,17 @@ import {
 } from 'react';
 import type { DriveClient, DriveFile } from '../drive';
 import { ActionQueue } from '../logic/actionQueue';
+import {
+  evaluateDiscardGuard,
+  formatDiscardWarning,
+  INITIAL_DISCARD_GUARD_STATE,
+  resetDiscardGuard,
+  type DiscardGuardState,
+} from '../logic/discardGuard';
 import { DriveFolderCache } from '../logic/folderCache';
 import type { PhotoPair } from '../logic/pairing';
 import { extractShootingInfo, toLargeThumbnailUrl } from '../logic/photoMeta';
+import { RatingLoader } from '../logic/ratingLoader';
 import type { ImportFolderSummary } from '../logic/scanner';
 import {
   getDecisionLabel,
@@ -72,6 +80,9 @@ export function SortScreen({
   const [history, setHistory] = useState<DecisionHistoryEntry[]>([]);
   const [showInfo, setShowInfo] = useState(false);
   const [isOriginalOpen, setIsOriginalOpen] = useState(false);
+  const [discardGuard, setDiscardGuard] = useState<DiscardGuardState>(
+    INITIAL_DISCARD_GUARD_STATE,
+  );
 
   // 縮圖快取覆寫（當 thumbnailLink 過期重取 metadata 後更新）
   const [metadataOverrides, setMetadataOverrides] = useState<
@@ -116,6 +127,30 @@ export function SortScreen({
     actionQueue.getSnapshot,
     actionQueue.getSnapshot,
   );
+
+  // 相機星號讀取器：前景視窗最多 3 並行，背景全佇列掃描最多 2 並行
+  const ratingLoader = useMemo(() => {
+    return new RatingLoader({
+      driveClient,
+      priorityConcurrency: 3,
+      backgroundConcurrency: 2,
+    });
+  }, [driveClient]);
+
+  const ratingSnapshot = useSyncExternalStore(
+    ratingLoader.subscribe,
+    ratingLoader.getSnapshot,
+    ratingLoader.getSnapshot,
+  );
+
+  // 掛載時啟動讀取器並在背景低並行數掃描整個佇列，卸載時暫停
+  useEffect(() => {
+    ratingLoader.resume();
+    ratingLoader.startBackgroundScan(pairedPhotos);
+    return () => {
+      ratingLoader.pause();
+    };
+  }, [pairedPhotos, ratingLoader]);
 
   // 進入畫面時立刻在背景搬移未分類影片及其附屬檔至「影片/」，不擋住照片分類
   const videosEnqueuedForQueueRef = useRef<ActionQueue | null>(null);
@@ -187,6 +222,18 @@ export function SortScreen({
     return extractShootingInfo(currentJpg, currentRaw);
   }, [currentPair, currentJpg, currentRaw]);
 
+  const currentPairKey = currentPair ? getPairKey(currentPair) : null;
+  const currentRating = currentPair
+    ? ratingSnapshot.ratings.get(currentPair.stem)
+    : undefined;
+  const hasCurrentStar = typeof currentRating === 'number' && currentRating > 0;
+  const discardWarning =
+    currentPairKey &&
+    discardGuard.pendingPhotoKey === currentPairKey &&
+    discardGuard.rating !== null
+      ? formatDiscardWarning(discardGuard.rating)
+      : null;
+
   // 統計本次已做的三種決定張數
   const decisionStats = useMemo(() => {
     let keepJpg = 0;
@@ -204,11 +251,18 @@ export function SortScreen({
     return { keepJpg, keepBoth, discard };
   }, [history]);
 
-  // 預載接下來 5 張的 =s2048 縮圖
+  // 預載接下來 5 張的 =s2048 縮圖，並同步高優先權讀取目前這張＋接下來 5 張的相機星號
   useEffect(() => {
     if (isCompleted) {
       return;
     }
+
+    const ratingWindow = pairedPhotos.slice(
+      currentIndex,
+      currentIndex + 1 + PRELOAD_COUNT,
+    );
+    ratingLoader.prioritize(ratingWindow);
+
     const upcoming = pairedPhotos.slice(
       currentIndex + 1,
       currentIndex + 1 + PRELOAD_COUNT,
@@ -229,7 +283,7 @@ export function SortScreen({
       img.decoding = 'async';
       img.src = url;
     }
-  }, [currentIndex, isCompleted, metadataOverrides, pairedPhotos]);
+  }, [currentIndex, isCompleted, metadataOverrides, pairedPhotos, ratingLoader]);
 
   // 當縮圖載入失敗（例如 thumbnailLink 過期）時，重新向 Drive 取得該檔案的 metadata
   const refreshThumbnailMetadata = useCallback(
@@ -267,6 +321,21 @@ export function SortScreen({
         return;
       }
 
+      const guard = evaluateDiscardGuard({
+        state: discardGuard,
+        decision,
+        photoKey: getPairKey(currentPair),
+        rating: currentRating,
+      });
+      setDiscardGuard(guard.nextState);
+
+      if (!guard.shouldExecute) {
+        setIsSnappingBack(true);
+        setDragOffset({ x: 0, y: 0 });
+        setIsDragging(false);
+        return;
+      }
+
       const ops = planPairActions(currentPair, decision);
       const jobId = actionQueue.enqueue({
         label: `${currentPair.stem}（${getDecisionLabel(decision)}）`,
@@ -282,7 +351,7 @@ export function SortScreen({
       setIsDragging(false);
       setIsSnappingBack(false);
     },
-    [actionQueue, currentPair],
+    [actionQueue, currentPair, currentRating, discardGuard],
   );
 
   // 復原上一張：取消排隊中動作或反向搬回／捷徑丟垃圾桶，並把照片放回佇列最前面
@@ -296,6 +365,7 @@ export function SortScreen({
 
     setHistory((prev) => prev.slice(0, -1));
     setCurrentIndex((prev) => Math.max(0, prev - 1));
+    setDiscardGuard(resetDiscardGuard());
     setIsOriginalOpen(false);
     setDragOffset({ x: 0, y: 0 });
     setIsDragging(false);
@@ -522,6 +592,9 @@ export function SortScreen({
               </span>
               <span className="sort-stat-chip sort-stat-discard">
                 都不留 {decisionStats.discard}
+              </span>
+              <span className="sort-stat-chip sort-stat-rating">
+                相機星號：{ratingSnapshot.ratedCount} 張
               </span>
               {orphanCount > 0 && (
                 <span className="sort-orphan-note">
@@ -765,6 +838,21 @@ export function SortScreen({
                 )}
               </div>
 
+              {hasCurrentStar && (
+                <div
+                  className="sort-rating-badge"
+                  aria-label={`相機評等 ${currentRating} 星`}
+                >
+                  ⭐ {currentRating}
+                </div>
+              )}
+
+              {discardWarning && (
+                <div className="sort-discard-warning" role="alert">
+                  {discardWarning}
+                </div>
+              )}
+
               <div className="sort-filename-pill">
                 <span>{currentPair?.stem}</span>
                 <span className="sort-filename-pair-tag">JPG + ARW</span>
@@ -839,11 +927,11 @@ export function SortScreen({
             <div className="sort-decision-group">
               <button
                 type="button"
-                className="sort-btn sort-btn-discard"
+                className={`sort-btn sort-btn-discard ${discardWarning ? 'is-confirming' : ''}`}
                 onClick={() => handleDecide('discard')}
                 disabled={isDragging}
               >
-                <span>← 都不留</span>
+                <span>{discardWarning ? '← 再按一次確認刪除' : '← 都不留'}</span>
                 <kbd>← / 左滑</kbd>
               </button>
 
