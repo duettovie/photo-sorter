@@ -74,24 +74,15 @@ export function calculateDecisionPendingDeleteCount(
   return (pair.jpg ? 1 : 0) + (pair.raw ? 1 : 0);
 }
 
-/** 將位元組數格式化為「X.X GB」 */
-export function formatGigabytes(bytes: number): string {
-  const safeBytes = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
-  const gb = safeBytes / BYTES_PER_GB;
-  return `${gb.toFixed(1)} GB`;
-}
-
-/** 將單張或單組檔案大小格式化為易讀的 MB／KB 文字（用於縮圖牆輔助顯示） */
-export function formatCompactFileSize(bytes: number): string {
+/**
+ * 統一的檔案大小格式化函式：
+ * - 小於 1 GB 用 MB 顯示（保留一位小數，例如 31.9 MB）
+ * - 1 GB 以上用 GB 顯示（保留一位小數，例如 1.0 GB、1.3 GB）
+ */
+export function formatFileSize(bytes: number): string {
   const safeBytes = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
   if (safeBytes >= BYTES_PER_GB) {
-    return `${(safeBytes / BYTES_PER_GB).toFixed(2)} GB`;
+    return `${(safeBytes / BYTES_PER_GB).toFixed(1)} GB`;
   }
-  if (safeBytes >= BYTES_PER_MB) {
-    return `${(safeBytes / BYTES_PER_MB).toFixed(1)} MB`;
-  }
-  if (safeBytes >= 1024) {
-    return `${Math.round(safeBytes / 1024)} KB`;
-  }
-  return `${safeBytes} B`;
+  return `${(safeBytes / BYTES_PER_MB).toFixed(1)} MB`;
 }

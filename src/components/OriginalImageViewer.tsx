@@ -9,6 +9,8 @@ interface OriginalImageViewerProps {
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 6;
+const DOUBLE_TAP_WINDOW_MS = 320;
+const TAP_MOVE_TOLERANCE_PX = 12;
 
 function clampScale(value: number): number {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
@@ -35,6 +37,13 @@ export function OriginalImageViewer({
     originX: number;
     originY: number;
   } | null>(null);
+  const touchTapRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+  const lastTouchTapTimeRef = useRef<number>(0);
 
   // 下載原始 JPG 並在關閉／切換檔案時確實 revoke blob URL 與中止請求
   useEffect(() => {
@@ -139,6 +148,15 @@ export function OriginalImageViewer({
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'mouse') {
+      touchTapRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        moved: false,
+      };
+    }
+
     if (scale <= 1) {
       return;
     }
@@ -157,6 +175,16 @@ export function OriginalImageViewer({
   };
 
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const tap = touchTapRef.current;
+    if (tap && tap.pointerId === event.pointerId) {
+      if (
+        Math.hypot(event.clientX - tap.startX, event.clientY - tap.startY) >
+        TAP_MOVE_TOLERANCE_PX
+      ) {
+        tap.moved = true;
+      }
+    }
+
     const start = dragStartRef.current;
     if (!start || start.pointerId !== event.pointerId) {
       return;
@@ -168,6 +196,20 @@ export function OriginalImageViewer({
   };
 
   const handlePointerEnd = (event: React.PointerEvent<HTMLDivElement>) => {
+    const tap = touchTapRef.current;
+    if (tap && tap.pointerId === event.pointerId) {
+      touchTapRef.current = null;
+      if (event.type === 'pointerup' && !tap.moved) {
+        const now = performance.now();
+        if (now - lastTouchTapTimeRef.current <= DOUBLE_TAP_WINDOW_MS) {
+          lastTouchTapTimeRef.current = 0;
+          handleDoubleClick();
+        } else {
+          lastTouchTapTimeRef.current = now;
+        }
+      }
+    }
+
     const start = dragStartRef.current;
     if (!start || start.pointerId !== event.pointerId) {
       return;

@@ -200,6 +200,7 @@ export function App() {
                 driveClient={driveClient}
                 rootFolder={rootFolder}
                 onChangeRootFolder={() => setIsPickingRoot(true)}
+                onSelectRootFolder={handleSelectRootFolder}
                 onSelectImport={(summary) =>
                   setActiveView({ type: 'sort', importSummary: summary })
                 }

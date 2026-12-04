@@ -23,6 +23,7 @@ import {
 import { DriveFolderCache } from '../logic/folderCache';
 import type { PhotoPair } from '../logic/pairing';
 import { extractShootingInfo, toLargeThumbnailUrl } from '../logic/photoMeta';
+import { resolvePreviewSource } from '../logic/previewFallback';
 import { RatingLoader } from '../logic/ratingLoader';
 import type { ImportFolderSummary } from '../logic/scanner';
 import {
@@ -34,7 +35,7 @@ import {
 import {
   calculateDecisionPendingDeleteBytes,
   calculateDecisionPendingDeleteCount,
-  formatGigabytes,
+  formatFileSize,
   sumFileSizesBytes,
 } from '../logic/storageStats';
 import type { RootFolderConfig } from '../storage/rootFolder';
@@ -307,23 +308,26 @@ export function SortScreen({
     currentPreviewFile && refreshingThumbId === currentPreviewFile.id,
   );
 
-  // 只有 RAW 且無 Drive 縮圖（或 Drive 縮圖失敗）時，啟用 ARW 內嵌預覽 JPEG
-  const shouldUseArwEmbeddedPreview =
-    isRawOnly &&
-    Boolean(currentRaw) &&
-    !isCurrentThumbRefreshing &&
-    (!currentDriveThumbnailUrl || isCurrentThumbFailed);
+  // Drive 縮圖無連結或載入失敗且此組有 RAW（不限只有 RAW）時，退回 ARW 內嵌預覽 JPEG
+  const currentArwPreviewEntry = currentRaw
+    ? arwPreviewSnapshot.get(currentRaw.id)
+    : undefined;
 
-  const currentArwPreviewEntry =
-    shouldUseArwEmbeddedPreview && currentRaw
-      ? arwPreviewSnapshot.get(currentRaw.id)
-      : undefined;
+  const currentPreviewResolution = resolvePreviewSource({
+    driveThumbUrl: currentDriveThumbnailUrl,
+    isDriveThumbFailed: isCurrentThumbFailed,
+    isDriveThumbRefreshing: isCurrentThumbRefreshing,
+    hasRaw: Boolean(currentRaw),
+    arwEntry: currentArwPreviewEntry,
+    hasJpg: Boolean(currentJpg),
+    allowJpgBlobFallback: false,
+  });
 
   useEffect(() => {
-    if (shouldUseArwEmbeddedPreview && currentRaw) {
+    if (currentPreviewResolution.kind === 'arw_loading' && currentRaw) {
       arwPreviewLoader.request(currentRaw.id, 'high');
     }
-  }, [arwPreviewLoader, currentRaw, shouldUseArwEmbeddedPreview]);
+  }, [arwPreviewLoader, currentPreviewResolution.kind, currentRaw]);
 
   const currentShootingInfo = useMemo(() => {
     if (!currentPair) {
@@ -416,10 +420,11 @@ export function SortScreen({
         if (!preloadedUrlsRef.current.has(url)) {
           preloadedUrlsRef.current.add(url);
           const img = new Image();
+          img.referrerPolicy = 'no-referrer';
           img.decoding = 'async';
           img.src = url;
         }
-      } else if (!pair.jpg && pair.raw && rawEmbeddedPreloaded < RAW_PRELOAD_COUNT) {
+      } else if (pair.raw && rawEmbeddedPreloaded < RAW_PRELOAD_COUNT) {
         arwPreviewLoader.request(pair.raw.id, 'normal');
         rawEmbeddedPreloaded += 1;
       }
@@ -881,7 +886,7 @@ export function SortScreen({
                 都不留 {decisionStats.discard}
               </span>
               <span className="sort-stat-chip sort-stat-savings">
-                預計省下 {formatGigabytes(decisionStats.totalPendingDeleteBytes)}
+                預計省下 {formatFileSize(decisionStats.totalPendingDeleteBytes)}
               </span>
               <span className="sort-stat-chip sort-stat-rating">
                 相機星號：{ratingSnapshot.ratedCount} 張
@@ -1054,7 +1059,7 @@ export function SortScreen({
                 <dt>待刪除／預計省下空間</dt>
                 <dd>
                   {decisionStats.totalPendingDeleteCount} 個檔案（
-                  {formatGigabytes(decisionStats.totalPendingDeleteBytes)}）
+                  {formatFileSize(decisionStats.totalPendingDeleteBytes)}）
                 </dd>
               </div>
             </dl>
@@ -1162,6 +1167,7 @@ export function SortScreen({
           <main className="sort-stage-container">
             <div
               className="sort-photo-stage"
+              onDoubleClick={(event) => event.preventDefault()}
               onPointerDown={handleStagePointerDown}
               onPointerMove={handleStagePointerMove}
               onPointerUp={handleStagePointerUp}
@@ -1190,17 +1196,18 @@ export function SortScreen({
                   </div>
                 )}
 
-                {isCurrentThumbRefreshing ? (
+                {currentPreviewResolution.kind === 'refreshing_drive_thumb' ? (
                   <div className="sort-photo-placeholder">
                     <div className="sort-spinner" aria-hidden="true" />
                     <span>縮圖連結已過期，正在重新取得預覽…</span>
                   </div>
-                ) : currentDriveThumbnailUrl && !isCurrentThumbFailed ? (
+                ) : currentPreviewResolution.kind === 'drive_thumb' ? (
                   <img
-                    key={`${currentPreviewFile?.id}:${currentDriveThumbnailUrl}:${thumbRetryVersion}`}
-                    src={currentDriveThumbnailUrl}
+                    key={`${currentPreviewFile?.id}:${currentPreviewResolution.url}:${thumbRetryVersion}`}
+                    src={currentPreviewResolution.url}
                     alt={currentPreviewFile?.name ?? currentPair?.stem ?? ''}
                     draggable={false}
+                    referrerPolicy="no-referrer"
                     className="sort-photo-img"
                     onError={() => {
                       if (currentPreviewFile) {
@@ -1208,31 +1215,25 @@ export function SortScreen({
                       }
                     }}
                   />
-                ) : shouldUseArwEmbeddedPreview ? (
-                  currentArwPreviewEntry?.status === 'ready' ? (
-                    <img
-                      key={`arw-embedded:${currentRaw?.id}`}
-                      src={currentArwPreviewEntry.url}
-                      alt={currentRaw?.name ?? currentPair?.stem ?? ''}
-                      draggable={false}
-                      className="sort-photo-img"
-                    />
-                  ) : currentArwPreviewEntry?.status === 'unavailable' ? (
-                    <div className="sort-photo-placeholder">
-                      <div className="sort-placeholder-title">無法預覽</div>
-                      <div className="sort-placeholder-sub">
-                        找不到此 ARW 檔案的縮圖或內嵌預覽（{currentRaw?.name}），仍可直接分類。
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="sort-photo-placeholder">
-                      <div className="sort-spinner" aria-hidden="true" />
-                      <span>正在讀取 ARW 內嵌預覽…</span>
-                    </div>
-                  )
+                ) : currentPreviewResolution.kind === 'arw_ready' ? (
+                  <img
+                    key={`arw-embedded:${currentRaw?.id}`}
+                    src={currentPreviewResolution.url}
+                    alt={currentRaw?.name ?? currentPair?.stem ?? ''}
+                    draggable={false}
+                    className="sort-photo-img"
+                  />
+                ) : currentPreviewResolution.kind === 'arw_loading' ? (
+                  <div className="sort-photo-placeholder">
+                    <div className="sort-spinner" aria-hidden="true" />
+                    <span>正在讀取 ARW 內嵌預覽…</span>
+                  </div>
                 ) : (
                   <div className="sort-photo-placeholder">
-                    <div>無法載入縮圖預覽（{currentPreviewFile?.name ?? currentPair?.stem}）</div>
+                    <div className="sort-placeholder-title">無法預覽</div>
+                    <div className="sort-placeholder-sub">
+                      無法載入縮圖預覽（{currentPreviewFile?.name ?? currentPair?.stem}），仍可直接分類。
+                    </div>
                     <div className="sort-placeholder-actions">
                       {currentPreviewFile && (
                         <button
