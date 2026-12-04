@@ -44,6 +44,20 @@ export interface DriveFileWithPath extends DriveFile {
   relativePath: string;
 }
 
+export interface DriveFolderNode {
+  id: string;
+  name: string;
+  parentId: string;
+  /** 從掃描根目錄算起的完整資料夾路徑段（包含自身名稱），例如 ['DCIM', '100MSDCF'] */
+  pathSegments: string[];
+}
+
+export interface DriveFolderTree {
+  rootFolderId: string;
+  folders: DriveFolderNode[];
+  files: DriveFileWithPath[];
+}
+
 export class DriveApiError extends Error {
   readonly status: number;
   readonly body: string;

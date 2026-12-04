@@ -5,6 +5,8 @@ import {
   DriveApiError,
   type DriveFile,
   type DriveFileWithPath,
+  type DriveFolderNode,
+  type DriveFolderTree,
 } from './types';
 
 const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3/files';
@@ -172,6 +174,75 @@ export class DriveClient {
     }
 
     return files;
+  }
+
+  /**
+   * 遞迴列出一個資料夾底下的所有子資料夾節點與檔案（供空資料夾偵測使用）。
+   * 可透過 excludeTopLevelNames 略過不需要深入掃描的頂層分類資料夾（如 JPG、RAW 等）。
+   */
+  async listFolderTree(
+    folderId: string,
+    options: {
+      concurrency?: number;
+      excludeTopLevelNames?: ReadonlySet<string>;
+    } = {},
+  ): Promise<DriveFolderTree> {
+    const concurrency = options.concurrency ?? DEFAULT_RECURSIVE_CONCURRENCY;
+    const excludeTopLevelNames = options.excludeTopLevelNames;
+    const folders: DriveFolderNode[] = [];
+    const files: DriveFileWithPath[] = [];
+
+    let currentLevel: Array<{ id: string; pathSegments: string[] }> = [
+      { id: folderId, pathSegments: [] },
+    ];
+
+    while (currentLevel.length > 0) {
+      const nextLevel: Array<{ id: string; pathSegments: string[] }> = [];
+
+      await runWithConcurrency(currentLevel, concurrency, async (folder) => {
+        const children = await this.listFolderChildren(folder.id);
+        for (const child of children) {
+          if (child.mimeType === DRIVE_FOLDER_MIME_TYPE) {
+            if (
+              folder.pathSegments.length === 0 &&
+              excludeTopLevelNames?.has(child.name)
+            ) {
+              continue;
+            }
+            const childPathSegments = [...folder.pathSegments, child.name];
+            folders.push({
+              id: child.id,
+              name: child.name,
+              parentId: folder.id,
+              pathSegments: childPathSegments,
+            });
+            nextLevel.push({
+              id: child.id,
+              pathSegments: childPathSegments,
+            });
+          } else {
+            const relativePath =
+              folder.pathSegments.length > 0
+                ? `${folder.pathSegments.join('/')}/${child.name}`
+                : child.name;
+            files.push({
+              ...child,
+              parents: child.parents && child.parents.length > 0 ? child.parents : [folder.id],
+              pathSegments: [...folder.pathSegments],
+              relativePath,
+            });
+          }
+        }
+      });
+
+      currentLevel = nextLevel;
+    }
+
+    return {
+      rootFolderId: folderId,
+      folders,
+      files,
+    };
   }
 
   /** 在指定父資料夾下尋找同名子資料夾，找不到就建立 */

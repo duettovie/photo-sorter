@@ -339,4 +339,56 @@ describe('DriveClient', () => {
     expect(url.searchParams.get('alt')).toBe('media');
     expect(init?.method).toBe('GET');
   });
+
+  it('listFolderTree 會回傳所有子資料夾節點與檔案，並支援略過指定頂層資料夾', async () => {
+    const responses: Record<string, unknown> = {
+      'import-1': {
+        files: [
+          { id: 'dcim', name: 'DCIM', mimeType: DRIVE_FOLDER_MIME_TYPE },
+          { id: 'jpg-dir', name: 'JPG', mimeType: DRIVE_FOLDER_MIME_TYPE },
+          { id: 'other', name: 'SONYCARD.IND', mimeType: 'application/octet-stream' },
+        ],
+      },
+      dcim: {
+        files: [{ id: 'd100', name: '100MSDCF', mimeType: DRIVE_FOLDER_MIME_TYPE }],
+      },
+      d100: {
+        files: [],
+      },
+      'jpg-dir': {
+        files: [{ id: 'j1', name: 'DSC00001.JPG', mimeType: 'image/jpeg' }],
+      },
+    };
+
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      const q = url.searchParams.get('q') ?? '';
+      const match = q.match(/'([^']+)' in parents/);
+      const folderId = match?.[1] ?? '';
+      return jsonResponse(responses[folderId] ?? { files: [] });
+    });
+
+    const client = new DriveClient({
+      getAccessToken: () => 'token',
+      fetchFn: fetchMock,
+    });
+
+    const tree = await client.listFolderTree('import-1', {
+      excludeTopLevelNames: new Set(['JPG', 'RAW', '★精選', '影片', '待刪除']),
+    });
+
+    expect(tree.rootFolderId).toBe('import-1');
+    expect(tree.folders).toEqual([
+      { id: 'dcim', name: 'DCIM', parentId: 'import-1', pathSegments: ['DCIM'] },
+      {
+        id: 'd100',
+        name: '100MSDCF',
+        parentId: 'dcim',
+        pathSegments: ['DCIM', '100MSDCF'],
+      },
+    ]);
+    expect(tree.files.map((f) => f.id)).toEqual(['other']);
+    // 應略過 JPG/ 不再遞迴查詢 jpg-dir
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
 });

@@ -8,6 +8,7 @@ import {
 } from 'react';
 import type { DriveClient, DriveFile } from '../drive';
 import { ActionQueue } from '../logic/actionQueue';
+import { ArwPreviewLoader } from '../logic/arwPreview';
 import {
   evaluateDiscardGuard,
   formatDiscardWarning,
@@ -15,6 +16,10 @@ import {
   resetDiscardGuard,
   type DiscardGuardState,
 } from '../logic/discardGuard';
+import {
+  trashEmptyImportFolders,
+  type EmptyFolderCleanupResult,
+} from '../logic/emptyFolders';
 import { DriveFolderCache } from '../logic/folderCache';
 import type { PhotoPair } from '../logic/pairing';
 import { extractShootingInfo, toLargeThumbnailUrl } from '../logic/photoMeta';
@@ -26,6 +31,12 @@ import {
   planVideoMoveActions,
   type SortDecision,
 } from '../logic/sortActions';
+import {
+  calculateDecisionPendingDeleteBytes,
+  calculateDecisionPendingDeleteCount,
+  formatGigabytes,
+  sumFileSizesBytes,
+} from '../logic/storageStats';
 import type { RootFolderConfig } from '../storage/rootFolder';
 import { OriginalImageViewer } from './OriginalImageViewer';
 
@@ -34,15 +45,27 @@ interface SortScreenProps {
   rootFolder: RootFolderConfig;
   importSummary: ImportFolderSummary;
   onBackHome: () => void;
+  onEnterReview: (importFolder: DriveFile) => void;
 }
 
+type SortPhase = 'paired' | 'orphan_prompt' | 'orphans' | 'completed';
+
 interface DecisionHistoryEntry {
+  phase: 'paired' | 'orphans';
+  index: number;
   pair: PhotoPair;
   decision: SortDecision;
   jobId: string;
 }
 
+type EmptyCleanupState =
+  | { status: 'idle' }
+  | { status: 'running'; completed: number; total: number; currentFolderPath?: string }
+  | { status: 'done'; result: EmptyFolderCleanupResult }
+  | { status: 'error'; message: string };
+
 const PRELOAD_COUNT = 5;
+const RAW_PRELOAD_COUNT = 2;
 const SWIPE_DISTANCE_THRESHOLD = 90;
 const SWIPE_QUICK_DISTANCE = 50;
 const SWIPE_QUICK_VELOCITY = 0.45; // px / ms
@@ -51,6 +74,20 @@ const TAP_MOVE_TOLERANCE_PX = 12;
 
 function getPairKey(pair: PhotoPair): string {
   return pair.jpg?.id ?? pair.raw?.id ?? pair.stem;
+}
+
+function getPairKindTag(pair: PhotoPair): {
+  label: string;
+  isOrphan: boolean;
+  variant: 'pair' | 'jpg_only' | 'raw_only';
+} {
+  if (pair.jpg && pair.raw) {
+    return { label: 'JPG + ARW', isOrphan: false, variant: 'pair' };
+  }
+  if (pair.jpg) {
+    return { label: '只有 JPG', isOrphan: true, variant: 'jpg_only' };
+  }
+  return { label: '只有 RAW', isOrphan: true, variant: 'raw_only' };
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -71,18 +108,32 @@ export function SortScreen({
   rootFolder,
   importSummary,
   onBackHome,
+  onEnterReview,
 }: SortScreenProps) {
   const pairedPhotos = importSummary.pairing.pairedPhotos;
-  const orphanCount = importSummary.pairing.orphanPhotos.length;
+  const orphanPhotos = importSummary.pairing.orphanPhotos;
   const videosToMove = importSummary.pairing.videos;
 
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const initialPhase: SortPhase =
+    pairedPhotos.length > 0
+      ? 'paired'
+      : orphanPhotos.length > 0
+        ? 'orphan_prompt'
+        : 'completed';
+
+  const [phase, setPhase] = useState<SortPhase>(initialPhase);
+  const [pairedIndex, setPairedIndex] = useState(0);
+  const [orphanIndex, setOrphanIndex] = useState(0);
   const [history, setHistory] = useState<DecisionHistoryEntry[]>([]);
   const [showInfo, setShowInfo] = useState(false);
   const [isOriginalOpen, setIsOriginalOpen] = useState(false);
+  const [isEnteringReview, setIsEnteringReview] = useState(false);
   const [discardGuard, setDiscardGuard] = useState<DiscardGuardState>(
     INITIAL_DISCARD_GUARD_STATE,
   );
+  const [emptyCleanup, setEmptyCleanup] = useState<EmptyCleanupState>({
+    status: 'idle',
+  });
 
   // 縮圖快取覆寫（當 thumbnailLink 過期重取 metadata 後更新）
   const [metadataOverrides, setMetadataOverrides] = useState<
@@ -143,14 +194,37 @@ export function SortScreen({
     ratingLoader.getSnapshot,
   );
 
-  // 掛載時啟動讀取器並在背景低並行數掃描整個佇列，卸載時暫停
+  // ARW 內嵌預覽載入器（供「只有 RAW」且無 Drive thumbnailLink 時使用）
+  const arwPreviewLoader = useMemo(() => {
+    return new ArwPreviewLoader(driveClient, 2);
+  }, [driveClient]);
+
+  const arwPreviewSnapshot = useSyncExternalStore(
+    arwPreviewLoader.subscribe,
+    arwPreviewLoader.getSnapshot,
+    arwPreviewLoader.getSnapshot,
+  );
+
+  useEffect(() => {
+    arwPreviewLoader.resume();
+    return () => {
+      arwPreviewLoader.dispose();
+    };
+  }, [arwPreviewLoader]);
+
+  const allPhotos = useMemo(
+    () => [...pairedPhotos, ...orphanPhotos],
+    [pairedPhotos, orphanPhotos],
+  );
+
+  // 掛載時啟動星號讀取器並在背景低並行數掃描整個佇列（含落單照片），卸載時暫停
   useEffect(() => {
     ratingLoader.resume();
-    ratingLoader.startBackgroundScan(pairedPhotos);
+    ratingLoader.startBackgroundScan(allPhotos);
     return () => {
       ratingLoader.pause();
     };
-  }, [pairedPhotos, ratingLoader]);
+  }, [allPhotos, ratingLoader]);
 
   // 進入畫面時立刻在背景搬移未分類影片及其附屬檔至「影片/」，不擋住照片分類
   const videosEnqueuedForQueueRef = useRef<ActionQueue | null>(null);
@@ -195,11 +269,12 @@ export function SortScreen({
     };
   }, [queueSnapshot.hasUnfinishedWork]);
 
-  const totalPaired = pairedPhotos.length;
-  const isCompleted = currentIndex >= totalPaired;
-  const currentPair: PhotoPair | null = isCompleted
-    ? null
-    : pairedPhotos[currentIndex];
+  const isActiveSorting = phase === 'paired' || phase === 'orphans';
+  const activeList = phase === 'orphans' ? orphanPhotos : pairedPhotos;
+  const activeIndex = phase === 'orphans' ? orphanIndex : pairedIndex;
+  const currentPair: PhotoPair | null = isActiveSorting
+    ? (activeList[activeIndex] ?? null)
+    : null;
 
   const currentJpg = useMemo(() => {
     if (!currentPair?.jpg) {
@@ -209,11 +284,46 @@ export function SortScreen({
     return override ? { ...currentPair.jpg, ...override } : currentPair.jpg;
   }, [currentPair, metadataOverrides]);
 
-  const currentRaw = currentPair?.raw;
+  const currentRaw = useMemo(() => {
+    if (!currentPair?.raw) {
+      return undefined;
+    }
+    const override = metadataOverrides[currentPair.raw.id];
+    return override ? { ...currentPair.raw, ...override } : currentPair.raw;
+  }, [currentPair, metadataOverrides]);
 
-  const currentThumbnailUrl = useMemo(() => {
-    return toLargeThumbnailUrl(currentJpg?.thumbnailLink, 2048);
-  }, [currentJpg?.thumbnailLink]);
+  const isRawOnly = Boolean(currentPair && !currentPair.jpg && currentPair.raw);
+  const currentPreviewFile = currentJpg ?? currentRaw;
+  const currentPairKind = currentPair ? getPairKindTag(currentPair) : null;
+
+  const currentDriveThumbnailUrl = useMemo(() => {
+    return toLargeThumbnailUrl(currentPreviewFile?.thumbnailLink, 2048);
+  }, [currentPreviewFile?.thumbnailLink]);
+
+  const isCurrentThumbFailed = Boolean(
+    currentPreviewFile && failedThumbIds[currentPreviewFile.id],
+  );
+  const isCurrentThumbRefreshing = Boolean(
+    currentPreviewFile && refreshingThumbId === currentPreviewFile.id,
+  );
+
+  // 只有 RAW 且無 Drive 縮圖（或 Drive 縮圖失敗）時，啟用 ARW 內嵌預覽 JPEG
+  const shouldUseArwEmbeddedPreview =
+    isRawOnly &&
+    Boolean(currentRaw) &&
+    !isCurrentThumbRefreshing &&
+    (!currentDriveThumbnailUrl || isCurrentThumbFailed);
+
+  const currentArwPreviewEntry =
+    shouldUseArwEmbeddedPreview && currentRaw
+      ? arwPreviewSnapshot.get(currentRaw.id)
+      : undefined;
+
+  useEffect(() => {
+    if (shouldUseArwEmbeddedPreview && currentRaw) {
+      arwPreviewLoader.request(currentRaw.id, 'high');
+    }
+  }, [arwPreviewLoader, currentRaw, shouldUseArwEmbeddedPreview]);
 
   const currentShootingInfo = useMemo(() => {
     if (!currentPair) {
@@ -234,11 +344,20 @@ export function SortScreen({
       ? formatDiscardWarning(discardGuard.rating)
       : null;
 
-  // 統計本次已做的三種決定張數
+  // 統計本次已做的三種決定張數，以及預計省下空間與待刪除總檔案數
+  const initialPendingDeleteBytes = useMemo(
+    () => sumFileSizesBytes(importSummary.pairing.pendingDeleteFiles),
+    [importSummary.pairing.pendingDeleteFiles],
+  );
+  const initialPendingDeleteCount = importSummary.pairing.pendingDeleteFiles.length;
+
   const decisionStats = useMemo(() => {
     let keepJpg = 0;
     let keepBoth = 0;
     let discard = 0;
+    let sessionPendingDeleteBytes = 0;
+    let sessionPendingDeleteCount = 0;
+
     for (const entry of history) {
       if (entry.decision === 'keep_jpg') {
         keepJpg += 1;
@@ -247,43 +366,113 @@ export function SortScreen({
       } else {
         discard += 1;
       }
+      sessionPendingDeleteBytes += calculateDecisionPendingDeleteBytes(
+        entry.pair,
+        entry.decision,
+      );
+      sessionPendingDeleteCount += calculateDecisionPendingDeleteCount(
+        entry.pair,
+        entry.decision,
+      );
     }
-    return { keepJpg, keepBoth, discard };
-  }, [history]);
 
-  // 預載接下來 5 張的 =s2048 縮圖，並同步高優先權讀取目前這張＋接下來 5 張的相機星號
+    return {
+      keepJpg,
+      keepBoth,
+      discard,
+      totalPendingDeleteBytes: initialPendingDeleteBytes + sessionPendingDeleteBytes,
+      totalPendingDeleteCount: initialPendingDeleteCount + sessionPendingDeleteCount,
+    };
+  }, [history, initialPendingDeleteBytes, initialPendingDeleteCount]);
+
+  // 預載接下來 5 張的 =s2048 縮圖（或接下來 2 張只有 RAW 的內嵌預覽），並同步高優先權讀取相機星號
   useEffect(() => {
-    if (isCompleted) {
+    if (!isActiveSorting) {
       return;
     }
 
-    const ratingWindow = pairedPhotos.slice(
-      currentIndex,
-      currentIndex + 1 + PRELOAD_COUNT,
+    const ratingWindow = activeList.slice(
+      activeIndex,
+      activeIndex + 1 + PRELOAD_COUNT,
     );
     ratingLoader.prioritize(ratingWindow);
 
-    const upcoming = pairedPhotos.slice(
-      currentIndex + 1,
-      currentIndex + 1 + PRELOAD_COUNT,
+    const upcoming = activeList.slice(
+      activeIndex + 1,
+      activeIndex + 1 + PRELOAD_COUNT,
     );
 
+    let rawEmbeddedPreloaded = 0;
     for (const pair of upcoming) {
-      const jpg = pair.jpg;
-      if (!jpg) {
+      const target = pair.jpg ?? pair.raw;
+      if (!target) {
         continue;
       }
-      const latestLink = metadataOverrides[jpg.id]?.thumbnailLink ?? jpg.thumbnailLink;
+      const latestLink =
+        metadataOverrides[target.id]?.thumbnailLink ?? target.thumbnailLink;
       const url = toLargeThumbnailUrl(latestLink, 2048);
-      if (!url || preloadedUrlsRef.current.has(url)) {
-        continue;
+
+      if (url) {
+        if (!preloadedUrlsRef.current.has(url)) {
+          preloadedUrlsRef.current.add(url);
+          const img = new Image();
+          img.decoding = 'async';
+          img.src = url;
+        }
+      } else if (!pair.jpg && pair.raw && rawEmbeddedPreloaded < RAW_PRELOAD_COUNT) {
+        arwPreviewLoader.request(pair.raw.id, 'normal');
+        rawEmbeddedPreloaded += 1;
       }
-      preloadedUrlsRef.current.add(url);
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = url;
     }
-  }, [currentIndex, isCompleted, metadataOverrides, pairedPhotos, ratingLoader]);
+  }, [
+    activeIndex,
+    activeList,
+    arwPreviewLoader,
+    isActiveSorting,
+    metadataOverrides,
+    ratingLoader,
+  ]);
+
+  // 分類完成且沒有任何待刪除檔案時，等待背景同步完自動清掉已清空的原始上傳子資料夾
+  const runEmptyFolderCleanup = useCallback(async () => {
+    setEmptyCleanup({ status: 'running', completed: 0, total: 0 });
+    try {
+      const result = await trashEmptyImportFolders(
+        driveClient,
+        importSummary.folder.id,
+        (progress) => {
+          setEmptyCleanup({
+            status: 'running',
+            completed: progress.completed,
+            total: progress.total,
+            currentFolderPath: progress.currentFolderPath,
+          });
+        },
+      );
+      setEmptyCleanup({ status: 'done', result });
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : '清理空資料夾時發生錯誤。';
+      setEmptyCleanup({ status: 'error', message });
+    }
+  }, [driveClient, importSummary.folder.id]);
+
+  useEffect(() => {
+    if (
+      phase === 'completed' &&
+      decisionStats.totalPendingDeleteCount === 0 &&
+      !queueSnapshot.hasUnfinishedWork &&
+      emptyCleanup.status === 'idle'
+    ) {
+      void runEmptyFolderCleanup();
+    }
+  }, [
+    decisionStats.totalPendingDeleteCount,
+    emptyCleanup.status,
+    phase,
+    queueSnapshot.hasUnfinishedWork,
+    runEmptyFolderCleanup,
+  ]);
 
   // 當縮圖載入失敗（例如 thumbnailLink 過期）時，重新向 Drive 取得該檔案的 metadata
   const refreshThumbnailMetadata = useCallback(
@@ -304,7 +493,11 @@ export function SortScreen({
       try {
         const fresh = await driveClient.getFileMetadata(fileId);
         setMetadataOverrides((prev) => ({ ...prev, [fileId]: fresh }));
-        setThumbRetryVersion((v) => v + 1);
+        if (!fresh.thumbnailLink) {
+          setFailedThumbIds((prev) => ({ ...prev, [fileId]: true }));
+        } else {
+          setThumbRetryVersion((v) => v + 1);
+        }
       } catch {
         setFailedThumbIds((prev) => ({ ...prev, [fileId]: true }));
       } finally {
@@ -317,7 +510,7 @@ export function SortScreen({
   // 同步切換到下一張，並把搬檔／建捷徑工作丟到背景佇列
   const handleDecide = useCallback(
     (decision: SortDecision) => {
-      if (!currentPair) {
+      if (!currentPair || !isActiveSorting) {
         return;
       }
 
@@ -344,17 +537,53 @@ export function SortScreen({
         ops,
       });
 
-      setHistory((prev) => [...prev, { pair: currentPair, decision, jobId }]);
-      setCurrentIndex((prev) => prev + 1);
+      const currentPhase = phase;
+      const currentIdx = activeIndex;
+
+      setHistory((prev) => [
+        ...prev,
+        {
+          phase: currentPhase,
+          index: currentIdx,
+          pair: currentPair,
+          decision,
+          jobId,
+        },
+      ]);
+
+      if (currentPhase === 'paired') {
+        const nextIdx = currentIdx + 1;
+        setPairedIndex(nextIdx);
+        if (nextIdx >= pairedPhotos.length) {
+          setPhase(orphanPhotos.length > 0 ? 'orphan_prompt' : 'completed');
+        }
+      } else {
+        const nextIdx = currentIdx + 1;
+        setOrphanIndex(nextIdx);
+        if (nextIdx >= orphanPhotos.length) {
+          setPhase('completed');
+        }
+      }
+
       setIsOriginalOpen(false);
       setDragOffset({ x: 0, y: 0 });
       setIsDragging(false);
       setIsSnappingBack(false);
     },
-    [actionQueue, currentPair, currentRating, discardGuard],
+    [
+      actionQueue,
+      activeIndex,
+      currentPair,
+      currentRating,
+      discardGuard,
+      isActiveSorting,
+      orphanPhotos.length,
+      pairedPhotos.length,
+      phase,
+    ],
   );
 
-  // 復原上一張：取消排隊中動作或反向搬回／捷徑丟垃圾桶，並把照片放回佇列最前面
+  // 復原上一張：取消排隊中動作或反向搬回／捷徑丟垃圾桶，並回到該張照片
   const handleUndo = useCallback(() => {
     if (history.length === 0) {
       return;
@@ -364,7 +593,14 @@ export function SortScreen({
     actionQueue.undoJob(last.jobId, `復原 ${last.pair.stem}`);
 
     setHistory((prev) => prev.slice(0, -1));
-    setCurrentIndex((prev) => Math.max(0, prev - 1));
+    if (last.phase === 'paired') {
+      setPairedIndex(last.index);
+      setPhase('paired');
+    } else {
+      setOrphanIndex(last.index);
+      setPhase('orphans');
+    }
+    setEmptyCleanup({ status: 'idle' });
     setDiscardGuard(resetDiscardGuard());
     setIsOriginalOpen(false);
     setDragOffset({ x: 0, y: 0 });
@@ -388,6 +624,36 @@ export function SortScreen({
     onBackHome();
   }, [onBackHome, queueSnapshot]);
 
+  const handleEnterReviewClick = useCallback(async () => {
+    if (queueSnapshot.failedJobs.length > 0) {
+      const confirmed = window.confirm(
+        `目前還有 ${queueSnapshot.failedJobs.length} 個背景動作失敗。建議先點擊「全部重試」再進入複查，確定仍要現在進入嗎？`,
+      );
+      if (!confirmed) {
+        return;
+      }
+    }
+
+    setIsEnteringReview(true);
+    try {
+      await actionQueue.waitUntilIdle();
+      onEnterReview(importSummary.folder);
+    } finally {
+      setIsEnteringReview(false);
+    }
+  }, [
+    actionQueue,
+    importSummary.folder,
+    onEnterReview,
+    queueSnapshot.failedJobs.length,
+  ]);
+
+  const handleStartOrphans = useCallback(() => {
+    setOrphanIndex(0);
+    setPhase('orphans');
+    setDiscardGuard(resetDiscardGuard());
+  }, []);
+
   // 鍵盤操作（規格 6.1）
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -406,7 +672,7 @@ export function SortScreen({
       }
 
       if (event.key === 'ArrowRight') {
-        if (!isCompleted) {
+        if (isActiveSorting) {
           event.preventDefault();
           handleDecide('keep_jpg');
         }
@@ -414,7 +680,7 @@ export function SortScreen({
       }
 
       if (event.key === 'ArrowLeft') {
-        if (!isCompleted) {
+        if (isActiveSorting) {
           event.preventDefault();
           handleDecide('discard');
         }
@@ -422,7 +688,7 @@ export function SortScreen({
       }
 
       if (event.key === 'ArrowUp' || event.key === ' ') {
-        if (!isCompleted) {
+        if (isActiveSorting) {
           event.preventDefault();
           handleDecide('keep_both');
         }
@@ -438,7 +704,7 @@ export function SortScreen({
       }
 
       if (event.key === 'f' || event.key === 'F') {
-        if (currentJpg) {
+        if (isActiveSorting && currentJpg) {
           event.preventDefault();
           setIsOriginalOpen(true);
         }
@@ -446,8 +712,10 @@ export function SortScreen({
       }
 
       if (event.key === 'i' || event.key === 'I') {
-        event.preventDefault();
-        setShowInfo((prev) => !prev);
+        if (isActiveSorting) {
+          event.preventDefault();
+          setShowInfo((prev) => !prev);
+        }
       }
     };
 
@@ -455,11 +723,18 @@ export function SortScreen({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [currentJpg, handleDecide, handleUndo, history.length, isCompleted, isOriginalOpen]);
+  }, [
+    currentJpg,
+    handleDecide,
+    handleUndo,
+    history.length,
+    isActiveSorting,
+    isOriginalOpen,
+  ]);
 
   // Pointer Events：支援觸控與滑鼠拖曳滑動＋雙擊看原圖
   const handleStagePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (isCompleted || isOriginalOpen) {
+    if (!isActiveSorting || isOriginalOpen) {
       return;
     }
     if (event.pointerType === 'mouse' && event.button !== 0) {
@@ -555,13 +830,31 @@ export function SortScreen({
   const swipeRatio = Math.min(1, Math.abs(dragOffset.x) / SWIPE_DISTANCE_THRESHOLD);
   const swipeHint: 'keep_jpg' | 'discard' | null =
     dragOffset.x > 20 ? 'keep_jpg' : dragOffset.x < -20 ? 'discard' : null;
-  const progressPercent =
-    totalPaired > 0 ? Math.min(100, Math.round((currentIndex / totalPaired) * 100)) : 100;
 
-  const isCurrentThumbFailed = Boolean(currentJpg && failedThumbIds[currentJpg.id]);
-  const isCurrentThumbRefreshing = Boolean(
-    currentJpg && refreshingThumbId === currentJpg.id,
-  );
+  const totalAllPhotos = pairedPhotos.length + orphanPhotos.length;
+  const completedAllCount = history.length;
+  const progressPercent =
+    totalAllPhotos > 0
+      ? Math.min(100, Math.round((completedAllCount / totalAllPhotos) * 100))
+      : 100;
+
+  const progressText = (() => {
+    if (phase === 'paired') {
+      return `第 ${pairedIndex + 1} / ${pairedPhotos.length} 張`;
+    }
+    if (phase === 'orphan_prompt') {
+      return `成對 ${pairedPhotos.length} / ${pairedPhotos.length} 張（剩 ${orphanPhotos.length} 張落單）`;
+    }
+    if (phase === 'orphans') {
+      return `落單 第 ${orphanIndex + 1} / ${orphanPhotos.length} 張`;
+    }
+    if (totalAllPhotos === 0) {
+      return '0 / 0 張';
+    }
+    return `已完成 ${completedAllCount} / ${totalAllPhotos} 張`;
+  })();
+
+  const keepRightLabel = isRawOnly ? '留下 RAW' : '留 JPG';
 
   return (
     <div className="sort-screen">
@@ -577,13 +870,7 @@ export function SortScreen({
           <div className="sort-folder-meta">
             <h1 className="sort-folder-title">{importSummary.folder.name}</h1>
             <div className="sort-progress-line">
-              <span className="sort-progress-count">
-                {totalPaired === 0
-                  ? '0 / 0 張'
-                  : isCompleted
-                    ? `已完成 ${totalPaired} / ${totalPaired} 張`
-                    : `第 ${currentIndex + 1} / ${totalPaired} 張`}
-              </span>
+              <span className="sort-progress-count">{progressText}</span>
               <span className="sort-stat-chip sort-stat-keep">
                 留 JPG {decisionStats.keepJpg}
               </span>
@@ -593,12 +880,15 @@ export function SortScreen({
               <span className="sort-stat-chip sort-stat-discard">
                 都不留 {decisionStats.discard}
               </span>
+              <span className="sort-stat-chip sort-stat-savings">
+                預計省下 {formatGigabytes(decisionStats.totalPendingDeleteBytes)}
+              </span>
               <span className="sort-stat-chip sort-stat-rating">
                 相機星號：{ratingSnapshot.ratedCount} 張
               </span>
-              {orphanCount > 0 && (
+              {phase === 'paired' && orphanPhotos.length > 0 && (
                 <span className="sort-orphan-note">
-                  另有 {orphanCount} 張落單照片稍後處理
+                  另有 {orphanPhotos.length} 張落單照片稍後處理
                 </span>
               )}
             </div>
@@ -619,7 +909,7 @@ export function SortScreen({
             <span className="sort-queue-badge is-idle">背景已同步</span>
           )}
 
-          {!isCompleted && currentJpg && (
+          {isActiveSorting && currentPair && (
             <>
               <button
                 type="button"
@@ -630,14 +920,16 @@ export function SortScreen({
               >
                 i
               </button>
-              <button
-                type="button"
-                className="sort-tool-btn"
-                onClick={() => setIsOriginalOpen(true)}
-                title="下載並放大檢視原圖 (F / 雙擊)"
-              >
-                看原圖 (F)
-              </button>
+              {currentJpg && (
+                <button
+                  type="button"
+                  className="sort-tool-btn"
+                  onClick={() => setIsOriginalOpen(true)}
+                  title="下載並放大檢視原圖 (F / 雙擊)"
+                >
+                  看原圖 (F)
+                </button>
+              )}
             </>
           )}
         </div>
@@ -683,13 +975,59 @@ export function SortScreen({
         </div>
       )}
 
-      {isCompleted ? (
+      {phase === 'orphan_prompt' ? (
+        <main className="sort-complete-wrap">
+          <section className="sort-complete-card">
+            <h2>上傳完成了嗎？</h2>
+            <p className="sort-orphan-prompt-lead">
+              剩下 <strong>{orphanPhotos.length}</strong> 張只有 JPG 或只有 RAW
+            </p>
+            <p className="sort-complete-subtitle">
+              {pairedPhotos.length > 0
+                ? '成對照片已全部分完。如果還在邊上傳邊分類，RAW 或 JPG 可能尚未傳完，可先回首頁稍後再處理。'
+                : '這個資料夾目前沒有成對照片，如果檔案都已經上傳完成，可以直接繼續分類這些落單照片。'}
+            </p>
+
+            {queueSnapshot.pendingCount > 0 && (
+              <p className="sort-complete-sync-note">
+                還有 {queueSnapshot.pendingCount} 個動作在背景處理中，不影響繼續分類。
+              </p>
+            )}
+
+            <div className="sort-complete-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleStartOrphans}
+              >
+                已完成，繼續處理落單照片
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleBackHomeClick}
+              >
+                還沒，回首頁
+              </button>
+              {history.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleUndo}
+                >
+                  復原上一張 (Z)
+                </button>
+              )}
+            </div>
+          </section>
+        </main>
+      ) : phase === 'completed' ? (
         <main className="sort-complete-wrap">
           <section className="sort-complete-card">
             <h2>
-              {totalPaired === 0
-                ? '沒有待分類的成對照片'
-                : '成對照片已全部分類完成！'}
+              {totalAllPhotos === 0
+                ? '沒有待分類的照片'
+                : '這個資料夾的照片已全部分類完成！'}
             </h2>
             <p className="sort-complete-subtitle">
               資料夾：{importSummary.folder.name}
@@ -697,8 +1035,8 @@ export function SortScreen({
 
             <dl className="sort-complete-stats">
               <div className="sort-complete-stat">
-                <dt>本次處理成對照片</dt>
-                <dd>{totalPaired} 張</dd>
+                <dt>本次處理照片</dt>
+                <dd>{completedAllCount} 張</dd>
               </div>
               <div className="sort-complete-stat stat-keep">
                 <dt>留 JPG</dt>
@@ -712,13 +1050,14 @@ export function SortScreen({
                 <dt>都不留</dt>
                 <dd>{decisionStats.discard} 張</dd>
               </div>
+              <div className="sort-complete-stat sort-complete-stat-wide">
+                <dt>待刪除／預計省下空間</dt>
+                <dd>
+                  {decisionStats.totalPendingDeleteCount} 個檔案（
+                  {formatGigabytes(decisionStats.totalPendingDeleteBytes)}）
+                </dd>
+              </div>
             </dl>
-
-            {orphanCount > 0 && (
-              <p className="sort-complete-note">
-                另有 {orphanCount} 張落單照片稍後處理（將於任務 004 支援）。
-              </p>
-            )}
 
             {queueSnapshot.pendingCount > 0 && (
               <p className="sort-complete-sync-note">
@@ -726,10 +1065,72 @@ export function SortScreen({
               </p>
             )}
 
+            {decisionStats.totalPendingDeleteCount === 0 && (
+              <div className="sort-cleanup-box">
+                {emptyCleanup.status === 'running' && (
+                  <p className="sort-complete-sync-note">
+                    正在清理已清空的原始子資料夾…
+                    {emptyCleanup.total > 0
+                      ? `（${emptyCleanup.completed} / ${emptyCleanup.total}${
+                          emptyCleanup.currentFolderPath
+                            ? `：${emptyCleanup.currentFolderPath}`
+                            : ''
+                        }）`
+                      : ''}
+                  </p>
+                )}
+                {emptyCleanup.status === 'done' && (
+                  <div className="sort-complete-note">
+                    {emptyCleanup.result.trashedFolders.length > 0
+                      ? `已將 ${emptyCleanup.result.trashedFolders.length} 個空的原始子資料夾移入 Drive 垃圾桶。`
+                      : '沒有需要清理的空原始子資料夾。'}
+                    {emptyCleanup.result.failedFolders.length > 0 && (
+                      <div className="sort-cleanup-error-inline">
+                        另有 {emptyCleanup.result.failedFolders.length} 個空資料夾未能移入垃圾桶。
+                        <button
+                          type="button"
+                          className="sort-retry-inline-btn"
+                          onClick={() => void runEmptyFolderCleanup()}
+                        >
+                          重試清理
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {emptyCleanup.status === 'error' && (
+                  <div className="sort-cleanup-error-box" role="alert">
+                    <span>清理空資料夾失敗：{emptyCleanup.message}</span>
+                    <button
+                      type="button"
+                      className="sort-retry-inline-btn"
+                      onClick={() => void runEmptyFolderCleanup()}
+                    >
+                      重試
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="sort-complete-actions">
+              {decisionStats.totalPendingDeleteCount > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={isEnteringReview}
+                  onClick={() => void handleEnterReviewClick()}
+                >
+                  {isEnteringReview ? '等待背景同步完成…' : '進入待刪除複查'}
+                </button>
+              )}
               <button
                 type="button"
-                className="btn btn-primary"
+                className={
+                  decisionStats.totalPendingDeleteCount > 0
+                    ? 'btn btn-secondary'
+                    : 'btn btn-primary'
+                }
                 onClick={handleBackHomeClick}
               >
                 回首頁
@@ -743,14 +1144,16 @@ export function SortScreen({
                   復原上一張 (Z)
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled
-                title="此功能將於任務 004 實作"
-              >
-                進入待刪除複查（任務 004）
-              </button>
+              {decisionStats.totalPendingDeleteCount === 0 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={isEnteringReview}
+                  onClick={() => void handleEnterReviewClick()}
+                >
+                  查看待刪除複查
+                </button>
+              )}
             </div>
           </section>
         </main>
@@ -775,7 +1178,7 @@ export function SortScreen({
                     className={`sort-swipe-stamp stamp-keep ${swipeRatio >= 1 ? 'is-ready' : ''}`}
                     style={{ opacity: Math.max(0.25, swipeRatio) }}
                   >
-                    留 JPG
+                    {keepRightLabel}
                   </div>
                 )}
                 {swipeHint === 'discard' && (
@@ -792,46 +1195,68 @@ export function SortScreen({
                     <div className="sort-spinner" aria-hidden="true" />
                     <span>縮圖連結已過期，正在重新取得預覽…</span>
                   </div>
-                ) : currentThumbnailUrl && !isCurrentThumbFailed ? (
+                ) : currentDriveThumbnailUrl && !isCurrentThumbFailed ? (
                   <img
-                    key={`${currentJpg?.id}:${currentThumbnailUrl}:${thumbRetryVersion}`}
-                    src={currentThumbnailUrl}
-                    alt={currentJpg?.name ?? currentPair?.stem ?? ''}
+                    key={`${currentPreviewFile?.id}:${currentDriveThumbnailUrl}:${thumbRetryVersion}`}
+                    src={currentDriveThumbnailUrl}
+                    alt={currentPreviewFile?.name ?? currentPair?.stem ?? ''}
                     draggable={false}
                     className="sort-photo-img"
                     onError={() => {
-                      if (currentJpg) {
-                        void refreshThumbnailMetadata(currentJpg.id);
+                      if (currentPreviewFile) {
+                        void refreshThumbnailMetadata(currentPreviewFile.id);
                       }
                     }}
                   />
+                ) : shouldUseArwEmbeddedPreview ? (
+                  currentArwPreviewEntry?.status === 'ready' ? (
+                    <img
+                      key={`arw-embedded:${currentRaw?.id}`}
+                      src={currentArwPreviewEntry.url}
+                      alt={currentRaw?.name ?? currentPair?.stem ?? ''}
+                      draggable={false}
+                      className="sort-photo-img"
+                    />
+                  ) : currentArwPreviewEntry?.status === 'unavailable' ? (
+                    <div className="sort-photo-placeholder">
+                      <div className="sort-placeholder-title">無法預覽</div>
+                      <div className="sort-placeholder-sub">
+                        找不到此 ARW 檔案的縮圖或內嵌預覽（{currentRaw?.name}），仍可直接分類。
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="sort-photo-placeholder">
+                      <div className="sort-spinner" aria-hidden="true" />
+                      <span>正在讀取 ARW 內嵌預覽…</span>
+                    </div>
+                  )
                 ) : (
                   <div className="sort-photo-placeholder">
-                    <div>無法載入縮圖預覽（{currentJpg?.name ?? currentPair?.stem}）</div>
+                    <div>無法載入縮圖預覽（{currentPreviewFile?.name ?? currentPair?.stem}）</div>
                     <div className="sort-placeholder-actions">
+                      {currentPreviewFile && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void refreshThumbnailMetadata(currentPreviewFile.id, true);
+                          }}
+                        >
+                          重新載入縮圖
+                        </button>
+                      )}
                       {currentJpg && (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void refreshThumbnailMetadata(currentJpg.id, true);
-                            }}
-                          >
-                            重新載入縮圖
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setIsOriginalOpen(true);
-                            }}
-                          >
-                            看原圖 (F)
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setIsOriginalOpen(true);
+                          }}
+                        >
+                          看原圖 (F)
+                        </button>
                       )}
                     </div>
                   </div>
@@ -847,6 +1272,15 @@ export function SortScreen({
                 </div>
               )}
 
+              {currentPairKind?.isOrphan && (
+                <div
+                  className={`sort-orphan-badge is-${currentPairKind.variant}`}
+                  aria-label={`落單照片：${currentPairKind.label}`}
+                >
+                  {currentPairKind.label}
+                </div>
+              )}
+
               {discardWarning && (
                 <div className="sort-discard-warning" role="alert">
                   {discardWarning}
@@ -855,7 +1289,15 @@ export function SortScreen({
 
               <div className="sort-filename-pill">
                 <span>{currentPair?.stem}</span>
-                <span className="sort-filename-pair-tag">JPG + ARW</span>
+                {currentPairKind && (
+                  <span
+                    className={`sort-filename-pair-tag ${
+                      currentPairKind.isOrphan ? `is-${currentPairKind.variant}` : ''
+                    }`}
+                  >
+                    {currentPairKind.label}
+                  </span>
+                )}
               </div>
 
               {showInfo && currentShootingInfo && (
@@ -951,7 +1393,7 @@ export function SortScreen({
                 onClick={() => handleDecide('keep_jpg')}
                 disabled={isDragging}
               >
-                <span>留 JPG →</span>
+                <span>{keepRightLabel} →</span>
                 <kbd>→ / 右滑</kbd>
               </button>
             </div>

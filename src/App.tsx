@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react';
 import { useGoogleAuth } from './auth/useGoogleAuth';
 import { FolderPicker } from './components/FolderPicker';
 import { HomePage } from './components/HomePage';
+import { ReviewScreen } from './components/ReviewScreen';
 import { SortScreen } from './components/SortScreen';
-import { DriveClient } from './drive';
+import { DriveClient, type DriveFile } from './drive';
 import type { ImportFolderSummary } from './logic/scanner';
 import {
   loadRootFolder,
@@ -13,13 +14,18 @@ import {
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
 
+type ActiveView =
+  | { type: 'home' }
+  | { type: 'sort'; importSummary: ImportFolderSummary }
+  | { type: 'review'; importFolder: DriveFile };
+
 export function App() {
   const auth = useGoogleAuth(GOOGLE_CLIENT_ID);
   const [rootFolder, setRootFolder] = useState<RootFolderConfig | null>(() =>
     loadRootFolder(),
   );
   const [isPickingRoot, setIsPickingRoot] = useState(false);
-  const [activeImport, setActiveImport] = useState<ImportFolderSummary | null>(null);
+  const [activeView, setActiveView] = useState<ActiveView>({ type: 'home' });
 
   const driveClient = useMemo(
     () =>
@@ -33,12 +39,12 @@ export function App() {
   const handleSelectRootFolder = (folder: RootFolderConfig) => {
     saveRootFolder(folder);
     setRootFolder(folder);
-    setActiveImport(null);
+    setActiveView({ type: 'home' });
     setIsPickingRoot(false);
   };
 
   const handleSignOutClick = () => {
-    setActiveImport(null);
+    setActiveView({ type: 'home' });
     void auth.signOut();
   };
 
@@ -54,19 +60,19 @@ export function App() {
     });
   };
 
-  const isSorting =
-    Boolean(activeImport) &&
+  const isInWorkspace =
+    activeView.type !== 'home' &&
     Boolean(rootFolder) &&
     !isPickingRoot &&
     (auth.isAuthenticated || auth.isExpired);
 
-  if (isSorting && activeImport && rootFolder) {
+  if (isInWorkspace && rootFolder) {
     return (
       <div className="sort-app-shell">
         {!auth.isAuthenticated && auth.isExpired && (
           <div className="sort-auth-banner" role="alert">
             <span>
-              Google 授權已過期，背景搬檔將暫時失敗。請重新取得授權後點擊重試。
+              Google 授權已過期，背景搬檔或刪除將暫時失敗。請重新取得授權後點擊重試。
             </span>
             <button
               type="button"
@@ -78,13 +84,26 @@ export function App() {
             </button>
           </div>
         )}
-        <SortScreen
-          key={activeImport.folder.id}
-          driveClient={driveClient}
-          rootFolder={rootFolder}
-          importSummary={activeImport}
-          onBackHome={() => setActiveImport(null)}
-        />
+        {activeView.type === 'sort' ? (
+          <SortScreen
+            key={activeView.importSummary.folder.id}
+            driveClient={driveClient}
+            rootFolder={rootFolder}
+            importSummary={activeView.importSummary}
+            onBackHome={() => setActiveView({ type: 'home' })}
+            onEnterReview={(folder) =>
+              setActiveView({ type: 'review', importFolder: folder })
+            }
+          />
+        ) : (
+          <ReviewScreen
+            key={activeView.importFolder.id}
+            driveClient={driveClient}
+            rootFolder={rootFolder}
+            importFolder={activeView.importFolder}
+            onBackHome={() => setActiveView({ type: 'home' })}
+          />
+        )}
       </div>
     );
   }
@@ -181,7 +200,12 @@ export function App() {
                 driveClient={driveClient}
                 rootFolder={rootFolder}
                 onChangeRootFolder={() => setIsPickingRoot(true)}
-                onSelectImport={(summary) => setActiveImport(summary)}
+                onSelectImport={(summary) =>
+                  setActiveView({ type: 'sort', importSummary: summary })
+                }
+                onOpenReview={(summary) =>
+                  setActiveView({ type: 'review', importFolder: summary.folder })
+                }
               />
             )}
           </>

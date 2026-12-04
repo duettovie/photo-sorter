@@ -6,7 +6,7 @@ import {
   type ExecutedOpRecord,
 } from './sortActions';
 
-export type QueueJobKind = 'decision' | 'undo' | 'video';
+export type QueueJobKind = 'decision' | 'undo' | 'video' | 'rescue';
 export type QueueJobStatus =
   | 'pending'
   | 'running'

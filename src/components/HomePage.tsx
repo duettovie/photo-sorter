@@ -5,6 +5,7 @@ import {
   type ImportFolderSummary,
   type ScanProgress,
 } from '../logic/scanner';
+import { formatGigabytes, sumFileSizesBytes } from '../logic/storageStats';
 import type { RootFolderConfig } from '../storage/rootFolder';
 
 interface HomePageProps {
@@ -12,6 +13,7 @@ interface HomePageProps {
   rootFolder: RootFolderConfig;
   onChangeRootFolder: () => void;
   onSelectImport: (summary: ImportFolderSummary) => void;
+  onOpenReview: (summary: ImportFolderSummary) => void;
 }
 
 export function HomePage({
@@ -19,6 +21,7 @@ export function HomePage({
   rootFolder,
   onChangeRootFolder,
   onSelectImport,
+  onOpenReview,
 }: HomePageProps) {
   const [summaries, setSummaries] = useState<ImportFolderSummary[]>([]);
   const [isScanning, setIsScanning] = useState(false);
@@ -143,11 +146,27 @@ export function HomePage({
             <div className="import-grid">
               {visibleFolders.map((item) => {
                 const pairedCount = item.pairing.pairedPhotos.length;
+                const pendingDeleteBytes = sumFileSizesBytes(
+                  item.pairing.pendingDeleteFiles,
+                );
+                const hasWorkToSort =
+                  item.unclassifiedPhotoCount > 0 || item.videoCount > 0;
+                const defaultToReview =
+                  !hasWorkToSort && item.pendingDeleteCount > 0;
+
+                const handlePrimaryAction = () => {
+                  if (defaultToReview) {
+                    onOpenReview(item);
+                  } else {
+                    onSelectImport(item);
+                  }
+                };
+
                 return (
                   <article
                     key={item.folder.id}
                     className="card import-card import-card-interactive"
-                    onClick={() => onSelectImport(item)}
+                    onClick={handlePrimaryAction}
                   >
                     <div className="import-card-header">
                       <h3>{item.folder.name}</h3>
@@ -156,6 +175,14 @@ export function HomePage({
                       ) : pairedCount > 0 ? (
                         <span className="badge badge-info">
                           {pairedCount} 組待分類
+                        </span>
+                      ) : item.orphanPhotoCount > 0 ? (
+                        <span className="badge badge-warning">
+                          {item.orphanPhotoCount} 張落單
+                        </span>
+                      ) : item.pendingDeleteCount > 0 ? (
+                        <span className="badge badge-danger">
+                          {item.pendingDeleteCount} 個待刪除
                         </span>
                       ) : null}
                     </div>
@@ -177,10 +204,30 @@ export function HomePage({
                         <dt>其他檔案</dt>
                         <dd>{item.otherFileCount} 個</dd>
                       </div>
-                      <div className="stat-item stat-delete">
-                        <dt>待刪除/</dt>
-                        <dd>{item.pendingDeleteCount} 個檔案</dd>
-                      </div>
+                      {item.pendingDeleteCount > 0 ? (
+                        <button
+                          type="button"
+                          className="stat-item stat-delete stat-delete-clickable"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onOpenReview(item);
+                          }}
+                        >
+                          <span className="stat-delete-text">
+                            <span className="stat-delete-label">待刪除/</span>
+                            <span className="stat-delete-value">
+                              {item.pendingDeleteCount} 個檔案（
+                              {formatGigabytes(pendingDeleteBytes)}）
+                            </span>
+                          </span>
+                          <span className="stat-delete-action">複查 →</span>
+                        </button>
+                      ) : (
+                        <div className="stat-item stat-delete">
+                          <dt>待刪除/</dt>
+                          <dd>0 個檔案</dd>
+                        </div>
+                      )}
                     </dl>
 
                     <div className="import-card-footer">
@@ -189,14 +236,18 @@ export function HomePage({
                         className="btn btn-primary btn-sm import-enter-btn"
                         onClick={(event) => {
                           event.stopPropagation();
-                          onSelectImport(item);
+                          handlePrimaryAction();
                         }}
                       >
                         {pairedCount > 0
                           ? '開始分類 →'
-                          : item.videoCount > 0
-                            ? '進入整理影片 →'
-                            : '開啟資料夾 →'}
+                          : item.orphanPhotoCount > 0
+                            ? '處理落單照片 →'
+                            : item.videoCount > 0
+                              ? '進入整理影片 →'
+                              : item.pendingDeleteCount > 0
+                                ? '進入待刪除複查 →'
+                                : '開啟資料夾 →'}
                       </button>
                     </div>
                   </article>
