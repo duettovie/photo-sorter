@@ -4,7 +4,7 @@
 - effort：high
 - 分支：`gemini/001-scaffold`
 - 建立者：Claude，日期：2026-12-04
-- 狀態：待做
+- 狀態：完成
 
 ## 要做什麼
 建立 Vite＋React＋TypeScript 專案，讓主人可以：
@@ -76,4 +76,7 @@
     5. **005 部署建議**：建議在 005 明確納入 GitHub Actions 自動建置部署 workflow（設定 `VITE_BASE_PATH` 與 `VITE_GOOGLE_CLIENT_ID`），並註明需在 Google Cloud OAuth 授權 JavaScript 來源新增 GitHub Pages 網域。
 
 ## 審查紀錄（Claude 填）
-- 2026-12-04：
+- 2026-12-04：合格。Claude 重跑過 `npm test`（25 個測試通過）、`npm run lint`、`npm run build`，全部通過。確認程式裡沒有 `files.delete` 和 `emptyTrash`，token 只放在記憶體。
+  - 小建議（不擋合併）：同一個主體的檔案分散在不同子資料夾時（例如 `100MSDCF` 和 `101MSDCF` 各有一個 `DSC01234`），配對時應該優先配同一個資料夾裡的檔案。可以在 002 或 004 順手處理。
+  - 任務切分的建議 1、2、4、5 採用，3 維持原狀（F 鍵和 I 鍵留在 002），已經更新到 `docs/workflow.md`。
+  - Google 登入、選資料夾、首頁統計要等主人設定好 Google Cloud 後，才能實際驗證。
