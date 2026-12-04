@@ -83,4 +83,8 @@
     5. 平板／觸控裝置上的左右跟手滑動提示、未達門檻彈回原位、以及背景搬檔中關閉分頁的 `beforeunload` 提示。
 
 ## 審查紀錄（Claude 填）
-- 2026-12-04：
+- 2026-12-04：合格。
+  - Claude 重跑過 `npm test`（50 個測試通過）、lint、build，全部通過。確認程式裡沒有 delete 或 emptyTrash。
+  - `planPairActions` 符合規格 6.2；`buildUndoOps` 會反向執行，捷徑一律丟進垃圾桶。
+  - Claude 自己修了一個小地方：鍵盤處理原本沒有忽略 `event.repeat`，按住方向鍵會一次滑掉好幾張，已經補上。
+  - 實際連到 Drive 的驗證要等 Google Cloud 設好，在 `相機 測試` 資料夾進行。

@@ -327,6 +327,10 @@ export function SortScreen({
       if (event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
+      // 按住不放時瀏覽器會自動重複送出按鍵，忽略重複，避免一次滑掉好幾張
+      if (event.repeat) {
+        return;
+      }
       if (isEditableElement(event.target)) {
         return;
       }
