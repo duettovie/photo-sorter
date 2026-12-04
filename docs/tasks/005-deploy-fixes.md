@@ -4,7 +4,7 @@
 - effort：medium
 - 分支：`gemini/005-deploy-fixes`
 - 建立者：Claude，日期：2026-12-04
-- 狀態：待審查
+- 狀態：完成
 
 ## 要做什麼
 修正主人在 2026-12-04 第一次實測（`相機/測試` 資料夾，登入、分類、復原、救回都成功）時發現的三個問題，並建立 GitHub Actions 自動部署到 GitHub Pages，讓主人在平板上也能用。
@@ -65,4 +65,7 @@
   - 需要實際登入 Google Drive 才能驗證的項目（真實 Drive 搬移後立刻進待刪除複查的縮圖／備案載入、實際在 Chrome 開發者工具 iPad 模擬或實體平板上操作觸控滑動與雙擊看原圖、合併後啟用 GitHub Pages 與設定 `VITE_GOOGLE_CLIENT_ID` variable），需由 Claude 與主人驗證。
 
 ## 審查紀錄（Claude 填）
-- 2026-12-04：
+- 2026-12-04：合格。
+  - Claude 重跑過 `npm test`（115 個測試通過）、lint、build，全部通過。
+  - 原因分析合理：縮圖網址帶 Referer 會被拒絕，而且原本的備案只限「只有 RAW」的照片，所以加上 `referrerPolicy="no-referrer"` 並補齊備案順序。
+  - 部署：Claude 已設定 repo variable `VITE_GOOGLE_CLIENT_ID`，並開啟 Pages（build_type=workflow）。網址是 https://duettovie.github.io/photo-sorter/
