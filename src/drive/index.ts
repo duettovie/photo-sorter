@@ -9,6 +9,8 @@ export {
 export type {
   DriveFile,
   DriveFileWithPath,
+  DriveFolderNode,
+  DriveFolderTree,
   DriveImageMediaMetadata,
   DriveShortcutDetails,
 } from './types';

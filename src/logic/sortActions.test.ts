@@ -163,3 +163,132 @@ describe('planVideoMoveActions 與 buildUndoOps', () => {
     ]);
   });
 });
+
+describe('planPairActions（三種決定 × 落單照片：規格第 7 節）', () => {
+  const jpgOnlyPair: PhotoPair = {
+    stem: 'DSC02001',
+    jpg: makeFile('jpg-only-1', 'DSC02001.JPG', 'src-folder', 'image/jpeg'),
+  };
+
+  const rawOnlyPair: PhotoPair = {
+    stem: 'DSC02002',
+    raw: makeFile('raw-only-1', 'DSC02002.ARW', 'src-folder', 'image/x-sony-arw'),
+  };
+
+  it('只有 JPG：留 JPG -> JPG 搬到 JPG/', () => {
+    expect(planPairActions(jpgOnlyPair, 'keep_jpg')).toEqual([
+      {
+        type: 'move',
+        fileId: 'jpg-only-1',
+        fileName: 'DSC02001.JPG',
+        fromParentIds: ['src-folder'],
+        toFolder: 'jpg',
+      },
+    ]);
+  });
+
+  it('只有 JPG：★ 都留 -> JPG 搬到 JPG/，並建兩個指向 JPG 的精選捷徑', () => {
+    expect(planPairActions(jpgOnlyPair, 'keep_both')).toEqual([
+      {
+        type: 'move',
+        fileId: 'jpg-only-1',
+        fileName: 'DSC02001.JPG',
+        fromParentIds: ['src-folder'],
+        toFolder: 'jpg',
+      },
+      {
+        type: 'create_shortcut',
+        targetFileId: 'jpg-only-1',
+        shortcutName: 'DSC02001.JPG',
+        parentFolder: 'favorites',
+      },
+      {
+        type: 'create_shortcut',
+        targetFileId: 'jpg-only-1',
+        shortcutName: 'DSC02001.JPG',
+        parentFolder: 'global_favorites',
+      },
+    ]);
+  });
+
+  it('只有 JPG：都不留 -> JPG 搬到 待刪除/', () => {
+    expect(planPairActions(jpgOnlyPair, 'discard')).toEqual([
+      {
+        type: 'move',
+        fileId: 'jpg-only-1',
+        fileName: 'DSC02001.JPG',
+        fromParentIds: ['src-folder'],
+        toFolder: 'pending_delete',
+      },
+    ]);
+  });
+
+  it('只有 RAW：留 JPG（留下）-> RAW 搬到 RAW/，不會丟進待刪除', () => {
+    expect(planPairActions(rawOnlyPair, 'keep_jpg')).toEqual([
+      {
+        type: 'move',
+        fileId: 'raw-only-1',
+        fileName: 'DSC02002.ARW',
+        fromParentIds: ['src-folder'],
+        toFolder: 'raw',
+      },
+    ]);
+  });
+
+  it('只有 RAW：★ 都留 -> RAW 搬到 RAW/，並在 ★精選/ 與 ★全部精選/ 各建指向該 RAW 的捷徑', () => {
+    expect(planPairActions(rawOnlyPair, 'keep_both')).toEqual([
+      {
+        type: 'move',
+        fileId: 'raw-only-1',
+        fileName: 'DSC02002.ARW',
+        fromParentIds: ['src-folder'],
+        toFolder: 'raw',
+      },
+      {
+        type: 'create_shortcut',
+        targetFileId: 'raw-only-1',
+        shortcutName: 'DSC02002.ARW',
+        parentFolder: 'favorites',
+      },
+      {
+        type: 'create_shortcut',
+        targetFileId: 'raw-only-1',
+        shortcutName: 'DSC02002.ARW',
+        parentFolder: 'global_favorites',
+      },
+    ]);
+  });
+
+  it('只有 RAW：都不留 -> RAW 搬到 待刪除/', () => {
+    expect(planPairActions(rawOnlyPair, 'discard')).toEqual([
+      {
+        type: 'move',
+        fileId: 'raw-only-1',
+        fileName: 'DSC02002.ARW',
+        fromParentIds: ['src-folder'],
+        toFolder: 'pending_delete',
+      },
+    ]);
+  });
+
+  it('只有 RAW 按 ★ 都留後，buildUndoOps 可將指向 RAW 的兩個捷徑丟垃圾桶並將 RAW 搬回原資料夾', () => {
+    const ops = planPairActions(rawOnlyPair, 'keep_both');
+    const executed: ExecutedOpRecord[] = [
+      { op: ops[0], resolvedToFolderId: 'folder-raw' },
+      { op: ops[1], createdShortcutId: 'sc-raw-local' },
+      { op: ops[2], createdShortcutId: 'sc-raw-global' },
+    ];
+
+    expect(buildUndoOps(executed)).toEqual([
+      { type: 'trash', fileId: 'sc-raw-global', fileName: 'DSC02002.ARW' },
+      { type: 'trash', fileId: 'sc-raw-local', fileName: 'DSC02002.ARW' },
+      {
+        type: 'move_to_id',
+        fileId: 'raw-only-1',
+        fileName: 'DSC02002.ARW',
+        fromParentIds: ['folder-raw'],
+        toParentId: 'src-folder',
+      },
+    ]);
+  });
+});

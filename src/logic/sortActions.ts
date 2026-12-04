@@ -48,10 +48,19 @@ export interface ExecutedOpRecord {
 }
 
 /**
- * 依規格 6.2 表格，將單一組照片與決定轉為對應的 Drive 操作清單：
- * - 留 JPG：JPG -> JPG/，RAW -> 待刪除/
- * - ★ 都留：JPG -> JPG/，RAW -> RAW/，並在 ★精選/ 與根目錄 ★全部精選/ 各建一個指向 JPG 的捷徑
- * - 都不留：JPG -> 待刪除/，RAW -> 待刪除/
+ * 依規格 6.2 與第 7 節，將單一組照片（含成對與落單）與決定轉為對應的 Drive 操作清單：
+ * - 成對（JPG + RAW）：
+ *   - 留 JPG：JPG -> JPG/，RAW -> 待刪除/
+ *   - ★ 都留：JPG -> JPG/，RAW -> RAW/，並在 ★精選/ 與 ★全部精選/ 各建指向 JPG 的捷徑
+ *   - 都不留：JPG -> 待刪除/，RAW -> 待刪除/
+ * - 只有 JPG：
+ *   - 留 JPG：JPG -> JPG/
+ *   - ★ 都留：JPG -> JPG/，並在 ★精選/ 與 ★全部精選/ 各建指向 JPG 的捷徑
+ *   - 都不留：JPG -> 待刪除/
+ * - 只有 RAW：
+ *   - 留 JPG（留下）：RAW -> RAW/
+ *   - ★ 都留：RAW -> RAW/，並在 ★精選/ 與 ★全部精選/ 各建指向 RAW 的捷徑
+ *   - 都不留：RAW -> 待刪除/
  */
 export function planPairActions(
   pair: PhotoPair,
@@ -77,7 +86,8 @@ export function planPairActions(
         fileId: raw.id,
         fileName: raw.name,
         fromParentIds: [...(raw.parents ?? [])],
-        toFolder: 'pending_delete',
+        // 有 JPG 時 RAW 進待刪除；只有 RAW 時「留下」要把 RAW 搬到 RAW/
+        toFolder: jpg ? 'pending_delete' : 'raw',
       });
     }
     return ops;
@@ -102,18 +112,19 @@ export function planPairActions(
         toFolder: 'raw',
       });
     }
-    if (jpg) {
-      // 捷徑名稱使用 JPG 檔名，指向移動後仍維持相同 ID 的 JPG 檔案
+    const shortcutTarget = jpg ?? raw;
+    if (shortcutTarget) {
+      // 有 JPG 時捷徑指向 JPG；只有 RAW 時捷徑指向該 RAW（移動後檔案 ID 不變）
       ops.push({
         type: 'create_shortcut',
-        targetFileId: jpg.id,
-        shortcutName: jpg.name,
+        targetFileId: shortcutTarget.id,
+        shortcutName: shortcutTarget.name,
         parentFolder: 'favorites',
       });
       ops.push({
         type: 'create_shortcut',
-        targetFileId: jpg.id,
-        shortcutName: jpg.name,
+        targetFileId: shortcutTarget.id,
+        shortcutName: shortcutTarget.name,
         parentFolder: 'global_favorites',
       });
     }
