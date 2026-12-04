@@ -11,12 +11,14 @@ interface HomePageProps {
   driveClient: DriveClient;
   rootFolder: RootFolderConfig;
   onChangeRootFolder: () => void;
+  onSelectImport: (summary: ImportFolderSummary) => void;
 }
 
 export function HomePage({
   driveClient,
   rootFolder,
   onChangeRootFolder,
+  onSelectImport,
 }: HomePageProps) {
   const [summaries, setSummaries] = useState<ImportFolderSummary[]>([]);
   const [isScanning, setIsScanning] = useState(false);
@@ -139,39 +141,67 @@ export function HomePage({
             </div>
           ) : (
             <div className="import-grid">
-              {visibleFolders.map((item) => (
-                <article key={item.folder.id} className="card import-card">
-                  <div className="import-card-header">
-                    <h3>{item.folder.name}</h3>
-                    {!item.needsAttention && (
-                      <span className="badge badge-success">已整理完</span>
-                    )}
-                  </div>
+              {visibleFolders.map((item) => {
+                const pairedCount = item.pairing.pairedPhotos.length;
+                return (
+                  <article
+                    key={item.folder.id}
+                    className="card import-card import-card-interactive"
+                    onClick={() => onSelectImport(item)}
+                  >
+                    <div className="import-card-header">
+                      <h3>{item.folder.name}</h3>
+                      {!item.needsAttention ? (
+                        <span className="badge badge-success">已整理完</span>
+                      ) : pairedCount > 0 ? (
+                        <span className="badge badge-info">
+                          {pairedCount} 組待分類
+                        </span>
+                      ) : null}
+                    </div>
 
-                  <dl className="stat-grid">
-                    <div className="stat-item stat-primary">
-                      <dt>未分類照片組</dt>
-                      <dd>{item.unclassifiedPhotoCount}</dd>
+                    <dl className="stat-grid">
+                      <div className="stat-item stat-primary">
+                        <dt>未分類照片組</dt>
+                        <dd>{item.unclassifiedPhotoCount}</dd>
+                      </div>
+                      <div className="stat-item">
+                        <dt>其中落單</dt>
+                        <dd>{item.orphanPhotoCount} 組</dd>
+                      </div>
+                      <div className="stat-item">
+                        <dt>影片（含附屬檔）</dt>
+                        <dd>{item.videoCount} 個</dd>
+                      </div>
+                      <div className="stat-item">
+                        <dt>其他檔案</dt>
+                        <dd>{item.otherFileCount} 個</dd>
+                      </div>
+                      <div className="stat-item stat-delete">
+                        <dt>待刪除/</dt>
+                        <dd>{item.pendingDeleteCount} 個檔案</dd>
+                      </div>
+                    </dl>
+
+                    <div className="import-card-footer">
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm import-enter-btn"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onSelectImport(item);
+                        }}
+                      >
+                        {pairedCount > 0
+                          ? '開始分類 →'
+                          : item.videoCount > 0
+                            ? '進入整理影片 →'
+                            : '開啟資料夾 →'}
+                      </button>
                     </div>
-                    <div className="stat-item">
-                      <dt>其中落單</dt>
-                      <dd>{item.orphanPhotoCount} 組</dd>
-                    </div>
-                    <div className="stat-item">
-                      <dt>影片（含附屬檔）</dt>
-                      <dd>{item.videoCount} 個</dd>
-                    </div>
-                    <div className="stat-item">
-                      <dt>其他檔案</dt>
-                      <dd>{item.otherFileCount} 個</dd>
-                    </div>
-                    <div className="stat-item stat-delete">
-                      <dt>待刪除/</dt>
-                      <dd>{item.pendingDeleteCount} 個檔案</dd>
-                    </div>
-                  </dl>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           )}
 

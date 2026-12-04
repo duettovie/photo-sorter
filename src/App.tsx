@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import { useGoogleAuth } from './auth/useGoogleAuth';
 import { FolderPicker } from './components/FolderPicker';
 import { HomePage } from './components/HomePage';
+import { SortScreen } from './components/SortScreen';
 import { DriveClient } from './drive';
+import type { ImportFolderSummary } from './logic/scanner';
 import {
   loadRootFolder,
   saveRootFolder,
@@ -17,6 +19,7 @@ export function App() {
     loadRootFolder(),
   );
   const [isPickingRoot, setIsPickingRoot] = useState(false);
+  const [activeImport, setActiveImport] = useState<ImportFolderSummary | null>(null);
 
   const driveClient = useMemo(
     () =>
@@ -30,7 +33,13 @@ export function App() {
   const handleSelectRootFolder = (folder: RootFolderConfig) => {
     saveRootFolder(folder);
     setRootFolder(folder);
+    setActiveImport(null);
     setIsPickingRoot(false);
+  };
+
+  const handleSignOutClick = () => {
+    setActiveImport(null);
+    void auth.signOut();
   };
 
   const handleSignInClick = () => {
@@ -44,6 +53,41 @@ export function App() {
       // 錯誤訊息已由 useGoogleAuth 寫入 authError 並顯示於介面
     });
   };
+
+  const isSorting =
+    Boolean(activeImport) &&
+    Boolean(rootFolder) &&
+    !isPickingRoot &&
+    (auth.isAuthenticated || auth.isExpired);
+
+  if (isSorting && activeImport && rootFolder) {
+    return (
+      <div className="sort-app-shell">
+        {!auth.isAuthenticated && auth.isExpired && (
+          <div className="sort-auth-banner" role="alert">
+            <span>
+              Google 授權已過期，背景搬檔將暫時失敗。請重新取得授權後點擊重試。
+            </span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={auth.isAuthenticating}
+              onClick={handleRenewClick}
+            >
+              {auth.isAuthenticating ? '重新授權中…' : '重新取得授權'}
+            </button>
+          </div>
+        )}
+        <SortScreen
+          key={activeImport.folder.id}
+          driveClient={driveClient}
+          rootFolder={rootFolder}
+          importSummary={activeImport}
+          onBackHome={() => setActiveImport(null)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell">
@@ -61,7 +105,7 @@ export function App() {
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() => void auth.signOut()}
+                  onClick={handleSignOutClick}
                 >
                   登出
                 </button>
@@ -137,6 +181,7 @@ export function App() {
                 driveClient={driveClient}
                 rootFolder={rootFolder}
                 onChangeRootFolder={() => setIsPickingRoot(true)}
+                onSelectImport={(summary) => setActiveImport(summary)}
               />
             )}
           </>

@@ -160,6 +160,7 @@ export class DriveClient {
                 : child.name;
             files.push({
               ...child,
+              parents: child.parents && child.parents.length > 0 ? child.parents : [folder.id],
               pathSegments: [...folder.pathSegments],
               relativePath,
             });
@@ -286,6 +287,39 @@ export class DriveClient {
     );
 
     return (await response.json()) as DriveFile;
+  }
+
+  /** 取得單一檔案最新 metadata（例如 thumbnailLink 過期時重取） */
+  async getFileMetadata(fileId: string): Promise<DriveFile> {
+    const params = new URLSearchParams({
+      fields: DRIVE_FILE_FIELDS,
+    });
+
+    const response = await this.request(
+      `${DRIVE_API_BASE}/${encodeURIComponent(fileId)}?${params.toString()}`,
+      {
+        method: 'GET',
+      },
+    );
+
+    return (await response.json()) as DriveFile;
+  }
+
+  /** 使用 alt=media 下載完整檔案為 Blob（例如按 F 檢視原始 JPG） */
+  async downloadFileBlob(fileId: string, signal?: AbortSignal): Promise<Blob> {
+    const params = new URLSearchParams({
+      alt: 'media',
+    });
+
+    const response = await this.request(
+      `${DRIVE_API_BASE}/${encodeURIComponent(fileId)}?${params.toString()}`,
+      {
+        method: 'GET',
+        signal,
+      },
+    );
+
+    return response.blob();
   }
 
   /** 使用 HTTP Range 下載檔案指定位元組區段（包含 start 與 end） */

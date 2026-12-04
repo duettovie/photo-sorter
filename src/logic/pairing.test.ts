@@ -173,4 +173,50 @@ describe('pairImportFiles', () => {
     expect(result.photos).toHaveLength(2);
     expect(result.photos.map((p) => p.jpg?.id)).toEqual(['a1', 'a2']);
   });
+
+  it('同一個主體的檔案分散在不同子資料夾時，優先配對同一個資料夾裡的檔案', () => {
+    const files: DriveFileWithPath[] = [
+      // 100MSDCF 只有 RAW，101MSDCF 有完整 JPG+RAW：101MSDCF 應優先自己配對，不應錯配到 100MSDCF
+      makeFile('r100', 'DSC01234.ARW', ['DCIM', '100MSDCF'], 'image/x-sony-arw'),
+      makeFile('j101', 'DSC01234.JPG', ['DCIM', '101MSDCF'], 'image/jpeg'),
+      makeFile('r101', 'DSC01234.ARW', ['DCIM', '101MSDCF'], 'image/x-sony-arw'),
+    ];
+
+    const result = pairImportFiles(files);
+
+    expect(result.pairedPhotos).toHaveLength(1);
+    expect(result.pairedPhotos[0]).toMatchObject({
+      stem: 'DSC01234',
+      jpg: { id: 'j101' },
+      raw: { id: 'r101' },
+    });
+    expect(result.orphanPhotos).toHaveLength(1);
+    expect(result.orphanPhotos[0]).toMatchObject({
+      stem: 'DSC01234',
+      raw: { id: 'r100' },
+    });
+    expect(result.orphanPhotos[0].jpg).toBeUndefined();
+  });
+
+  it('兩個子資料夾各有完整一組同名照片時，各自在同資料夾內配對不互相交叉', () => {
+    const files: DriveFileWithPath[] = [
+      makeFile('j100', 'DSC05000.JPG', ['DCIM', '100MSDCF'], 'image/jpeg'),
+      makeFile('r100', 'DSC05000.ARW', ['DCIM', '100MSDCF'], 'image/x-sony-arw'),
+      makeFile('j101', 'DSC05000.JPG', ['DCIM', '101MSDCF'], 'image/jpeg'),
+      makeFile('r101', 'DSC05000.ARW', ['DCIM', '101MSDCF'], 'image/x-sony-arw'),
+    ];
+
+    const result = pairImportFiles(files);
+
+    expect(result.pairedPhotos).toHaveLength(2);
+    expect(result.orphanPhotos).toHaveLength(0);
+    expect(result.pairedPhotos[0]).toMatchObject({
+      jpg: { id: 'j100' },
+      raw: { id: 'r100' },
+    });
+    expect(result.pairedPhotos[1]).toMatchObject({
+      jpg: { id: 'j101' },
+      raw: { id: 'r101' },
+    });
+  });
 });

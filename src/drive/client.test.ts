@@ -286,4 +286,57 @@ describe('DriveClient', () => {
     );
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
+
+  it('getFileMetadata 會請求完整 fields 並回傳最新檔案資訊', async () => {
+    const freshFile = {
+      id: 'file-jpg-1',
+      name: 'DSC00001.JPG',
+      mimeType: 'image/jpeg',
+      thumbnailLink: 'https://lh3.googleusercontent.com/fresh=s220',
+    };
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(freshFile));
+
+    const client = new DriveClient({
+      getAccessToken: () => 'token',
+      fetchFn: fetchMock,
+    });
+
+    const result = await client.getFileMetadata('file-jpg-1');
+    expect(result).toEqual(freshFile);
+
+    const [urlStr, init] = fetchMock.mock.calls[0];
+    const url = new URL(String(urlStr));
+    expect(url.pathname).toBe('/drive/v3/files/file-jpg-1');
+    expect(url.searchParams.get('fields')).toBe(DRIVE_FILE_FIELDS);
+    expect(init?.method).toBe('GET');
+  });
+
+  it('downloadFileBlob 會以 alt=media 下載並回傳 Blob', async () => {
+    const payload = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(payload, {
+        status: 200,
+        headers: { 'Content-Type': 'image/jpeg' },
+      }),
+    );
+
+    const client = new DriveClient({
+      getAccessToken: () => 'token',
+      fetchFn: fetchMock,
+    });
+
+    const blob = await client.downloadFileBlob('file-jpg-1');
+    expect(blob.size).toBe(4);
+    expect(Array.from(new Uint8Array(await blob.arrayBuffer()))).toEqual([
+      0xff, 0xd8, 0xff, 0xd9,
+    ]);
+
+    const [urlStr, init] = fetchMock.mock.calls[0];
+    const url = new URL(String(urlStr));
+    expect(url.pathname).toBe('/drive/v3/files/file-jpg-1');
+    expect(url.searchParams.get('alt')).toBe('media');
+    expect(init?.method).toBe('GET');
+  });
 });
