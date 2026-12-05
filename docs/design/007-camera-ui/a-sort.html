@@ -56,19 +56,15 @@
       overflow: hidden;
     }
 
-    /* 主照片舞台（資訊顯示 & 無資訊模式） */
+    /* 主照片舞台（資訊顯示 & 無資訊模式 — 以 3:2 橫式照片最大化鋪滿） */
     .stage {
       position: absolute;
       inset: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 46px 16px 52px;
-      transition: padding 0.12s ease;
-    }
-
-    .screen[data-mode="clean"] .stage {
       padding: 0;
+      transition: padding 0.12s ease;
     }
 
     .screen[data-mode="detail"] .stage {
@@ -107,15 +103,18 @@
       opacity: 0.65;
     }
 
-    /* 四角 OSD 疊加層（純相機風格，高對比無毛玻璃） */
+    /* 四角 OSD 疊加層（純相機風格，上下微暗保護漸層確保 3:2 滿版時亮部白字依然清晰） */
     .osd-layer {
       position: absolute;
       inset: 0;
       pointer-events: none;
-      padding: 14px 18px 12px;
+      padding: 12px 16px 10px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
+      background:
+        linear-gradient(180deg, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0) 15%),
+        linear-gradient(0deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.28) 12%, rgba(0, 0, 0, 0) 22%);
     }
 
     .screen[data-mode="clean"] .osd-layer,
@@ -250,19 +249,22 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 4px;
-      background: rgba(0, 0, 0, 0.72);
-      border: 1px solid #4a4d52;
+      gap: 3px;
+      background: rgba(0, 0, 0, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.28);
       color: #fff;
-      padding: 10px 8px;
+      padding: 8px 6px;
       cursor: pointer;
       font-family: var(--mono);
-      min-width: 68px;
+      min-width: 56px;
+      opacity: 0.82;
+      transition: opacity 0.12s ease, border-color 0.12s ease, background 0.12s ease;
     }
 
     .edge-cue:hover {
+      opacity: 1;
       border-color: var(--accent);
-      background: rgba(255, 140, 0, 0.18);
+      background: rgba(255, 140, 0, 0.25);
     }
 
     .edge-cue.cue-del:hover {
@@ -477,14 +479,14 @@
       flex: 1;
       min-height: 0;
       display: grid;
-      grid-template-columns: minmax(0, 1.12fr) minmax(360px, 0.88fr);
-      gap: 16px;
+      grid-template-columns: minmax(0, 1.44fr) minmax(348px, 0.78fr);
+      gap: 14px;
     }
 
     .detail-left {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
       min-height: 0;
     }
 
@@ -492,11 +494,11 @@
       flex: 1;
       min-height: 0;
       border: 1.5px solid #35383e;
-      background: #050505;
+      background: #000;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 10px;
+      padding: 4px;
       position: relative;
     }
 
@@ -870,7 +872,7 @@
       .exif-strip { font-size: 13px; }
       .exif-values { gap: 14px; }
       .cam-btn { padding: 5px 9px; font-size: 12px; }
-      .detail-grid { grid-template-columns: minmax(0, 1.05fr) minmax(340px, 0.95fr); gap: 12px; }
+      .detail-grid { grid-template-columns: minmax(0, 1.32fr) minmax(332px, 0.82fr); gap: 12px; }
       .spec-grid { font-size: 12px; gap: 5px 10px; }
       .hist-svg { height: 46px; }
     }
@@ -980,7 +982,7 @@
             <span>ISO125</span>
             <span class="ev-val">±0.0</span>
             <span>9.0mm</span>
-            <span>2025-03-24 18:55</span>
+            <span>2026-06-19 18:29</span>
           </div>
           <div class="exif-right-hint">F 原圖放大　D 切換顯示</div>
         </div>
@@ -1009,7 +1011,7 @@
           </div>
           <div class="detail-photo-caption">
             <span>JPG: 6.4 MB　|　ARW: 21.8 MB</span>
-            <span>尺寸: 3648 × 5472 (20MP)</span>
+            <span>尺寸: 5472 × 3648 (3:2 · 20MP)</span>
           </div>
         </div>
 
@@ -1073,7 +1075,7 @@
                 <div class="spec-row"><span class="spec-k">曝光模式</span><span class="spec-v">光圈優先 (A)</span></div>
                 <div class="spec-row"><span class="spec-k">測光模式</span><span class="spec-v">多重測光</span></div>
                 <div class="spec-row"><span class="spec-k">白平衡</span><span class="spec-v">自動 (AWB)</span></div>
-                <div class="spec-row"><span class="spec-k">拍攝時間</span><span class="spec-v">2025-03-24 18:55</span></div>
+                <div class="spec-row"><span class="spec-k">拍攝時間</span><span class="spec-v">2026-06-19 18:29</span></div>
                 <div class="spec-row"><span class="spec-k">閃光燈</span><span class="spec-v">未閃光</span></div>
                 <div class="spec-row"><span class="spec-k">機身（EXIF）</span><span class="spec-v">DSC-RX100M7</span></div>
                 <div class="spec-row"><span class="spec-k">相機評等</span><span class="spec-v" style="color:var(--star)">★1</span></div>

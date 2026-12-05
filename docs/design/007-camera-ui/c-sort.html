@@ -60,14 +60,14 @@
       min-height: 0;
       width: 100%;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 268px;
+      grid-template-columns: minmax(0, 1fr) 232px;
       background: var(--bg);
       overflow: hidden;
       transition: grid-template-columns 0.18s ease;
     }
 
     .layout[data-mode="detail"] {
-      grid-template-columns: minmax(0, 1fr) 416px;
+      grid-template-columns: minmax(0, 1fr) 376px;
     }
 
     .layout[data-mode="clean"] {
@@ -85,15 +85,15 @@
     }
 
     .evf-top-strip {
-      height: 40px;
+      height: 34px;
       flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 16px;
+      padding: 0 14px;
       background: #08090b;
       border-bottom: 1px solid #1b1e23;
-      font-size: 13px;
+      font-size: 12.5px;
     }
 
     .layout[data-mode="clean"] .evf-top-strip,
@@ -123,7 +123,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 18px 24px;
+      padding: 6px 8px;
       background: #000;
     }
 
@@ -168,15 +168,15 @@
     .evf-photo.anim-right { transform: translateX(38px); opacity: 0.35; }
     .evf-photo.anim-up { transform: translateY(-26px) scale(1.02); opacity: 0.65; }
 
-    /* EVF 底部獨立純黑參數黑帶（照片零覆蓋） */
+    /* EVF 底部獨立純黑參數黑帶（照片零覆蓋，極薄高度以最大化 3:2 照片） */
     .evf-bottom-strip {
-      height: 46px;
+      height: 38px;
       flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
-      padding: 0 18px;
+      gap: 12px;
+      padding: 0 14px;
       background: #08090b;
       border-top: 1px solid #1f2329;
     }
@@ -505,8 +505,8 @@
     /* 相機十字轉盤（Control Wheel） */
     .control-wheel {
       position: relative;
-      width: 196px;
-      height: 196px;
+      width: 176px;
+      height: 176px;
       border-radius: 50%;
       background: radial-gradient(circle at 35% 30%, #272b33 0%, #16181d 65%, #0e1013 100%);
       border: 2px solid #353a44;
@@ -592,21 +592,21 @@
       top: 50%;
       left: 50%;
       transform: translate(-50%, -50%);
-      width: 66px;
-      height: 66px;
+      width: 58px;
+      height: 58px;
       border-radius: 50%;
       border: 2px solid var(--accent);
       background: radial-gradient(circle at 40% 35%, #2c2116, #141210);
       color: #fff;
       font-family: var(--mono);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       cursor: pointer;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 2px;
+      gap: 1px;
     }
 
     .wheel-center:hover {
@@ -865,13 +865,13 @@
     .dock-link:hover { color: #fff; }
 
     @media (max-width: 1220px) {
-      .layout { grid-template-columns: minmax(0, 1fr) 244px; }
-      .layout[data-mode="detail"] { grid-template-columns: minmax(0, 1fr) 388px; }
+      .layout { grid-template-columns: minmax(0, 1fr) 216px; }
+      .layout[data-mode="detail"] { grid-template-columns: minmax(0, 1fr) 356px; }
       .evf-params { gap: 11px; font-size: 12.5px; }
-      .layout[data-mode="detail"] .evf-params { gap: 9px; font-size: 11.5px; }
+      .layout[data-mode="detail"] .evf-params { gap: 8px; font-size: 11.5px; }
       .layout[data-mode="detail"] .evf-time { display: none; }
-      .control-wheel { width: 178px; height: 178px; }
-      .wheel-center { width: 58px; height: 58px; }
+      .control-wheel { width: 164px; height: 164px; }
+      .wheel-center { width: 52px; height: 52px; }
     }
   </style>
 </head>
@@ -971,7 +971,7 @@
           <span>ISO125</span>
           <span class="ev-hi">±0.0</span>
           <span>9.0mm</span>
-          <span class="evf-time" style="color:var(--fg-muted)">2025-03-24 18:55</span>
+          <span class="evf-time" style="color:var(--fg-muted)">2026-06-19 18:29</span>
         </div>
       </footer>
 
@@ -1106,11 +1106,11 @@
               <div class="ds-row"><span class="ds-k">測光</span><span class="ds-v">多重測光</span></div>
               <div class="ds-row"><span class="ds-k">白平衡</span><span class="ds-v">自動</span></div>
               <div class="ds-row"><span class="ds-k">閃光燈</span><span class="ds-v">未觸發</span></div>
-              <div class="ds-row"><span class="ds-k">解析度</span><span class="ds-v mono">3648×5472</span></div>
+              <div class="ds-row"><span class="ds-k">解析度</span><span class="ds-v mono">5472×3648</span></div>
               <div class="ds-row"><span class="ds-k">機身</span><span class="ds-v mono">DSC-RX100M7</span></div>
               <div class="ds-row"><span class="ds-k">JPG 大小</span><span class="ds-v mono">6.4 MB</span></div>
               <div class="ds-row"><span class="ds-k">ARW 大小</span><span class="ds-v mono">21.8 MB</span></div>
-              <div class="ds-row"><span class="ds-k">拍攝時間</span><span class="ds-v mono">2025-03-24 18:55</span></div>
+              <div class="ds-row"><span class="ds-k">拍攝時間</span><span class="ds-v mono">2026-06-19 18:29</span></div>
               <div class="ds-row"><span class="ds-k">色彩空間</span><span class="ds-v mono">sRGB</span></div>
             </div>
           </div>

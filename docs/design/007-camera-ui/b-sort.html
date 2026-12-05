@@ -65,14 +65,14 @@
       overflow: hidden;
     }
 
-    /* 主照片舞台 */
+    /* 主照片舞台（以 3:2 橫式照片最大化呈現，滿版僅留最薄邊界） */
     .stage {
       position: absolute;
       inset: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 72px 86px 112px;
+      padding: 4px 6px;
       transition: padding 0.2s ease;
     }
 
@@ -125,12 +125,12 @@
     .photo-img.anim-right { transform: translateX(44px) scale(0.98); opacity: 0.35; }
     .photo-img.anim-up { transform: translateY(-28px) scale(1.02); opacity: 0.65; }
 
-    /* ========== 資訊顯示層（半透明細框面板） ========== */
+    /* ========== 資訊顯示層（半透明細框面板緊貼四角與底緣，最大化 3:2 視覺面積） ========== */
     .hud-layer {
       position: absolute;
       inset: 0;
       pointer-events: none;
-      padding: 16px 20px 14px;
+      padding: 12px 14px 10px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -403,21 +403,23 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 5px;
-      width: 58px;
-      height: 84px;
+      gap: 4px;
+      width: 48px;
+      height: 76px;
       border-radius: var(--radius);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      background: rgba(14, 16, 22, 0.56);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(12, 14, 20, 0.52);
       backdrop-filter: blur(8px);
-      color: rgba(255, 255, 255, 0.85);
+      color: rgba(255, 255, 255, 0.86);
+      opacity: 0.76;
       cursor: pointer;
       transition: all 0.15s ease;
     }
 
     .side-trigger:hover {
+      opacity: 1;
       border-color: var(--accent);
-      background: rgba(255, 146, 28, 0.18);
+      background: rgba(255, 146, 28, 0.24);
       color: #fff;
     }
 
@@ -440,16 +442,18 @@
       font-weight: 600;
     }
 
-    /* 底部區域：操作按鍵列 + 檔案與拍攝參數面板 */
+    /* 底部區域：緊湊單層整合（左側檔案與星等 + 中間相機決定鍵 + 右側拍攝參數），釋放 3:2 垂直高度 */
     .hud-bottom {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 6px;
     }
 
-    .action-bar-wrap {
+    .bottom-dock-row {
       display: flex;
-      justify-content: center;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 10px;
       pointer-events: none;
     }
 
@@ -457,23 +461,24 @@
       pointer-events: auto;
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 6px 8px;
+      gap: 6px;
+      padding: 5px 7px;
     }
 
     .act-btn {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 8px 14px;
+      gap: 6px;
+      padding: 6px 11px;
       border-radius: 5px;
       border: 1px solid rgba(255, 255, 255, 0.15);
       background: rgba(255, 255, 255, 0.04);
       color: var(--fg);
       font-family: var(--sans);
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
+      white-space: nowrap;
       transition: all 0.14s ease;
     }
 
@@ -531,8 +536,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      padding: 9px 15px;
+      gap: 14px;
+      padding: 7px 13px;
     }
 
     .file-cluster {
@@ -653,14 +658,14 @@
       flex: 1;
       min-height: 0;
       display: grid;
-      grid-template-columns: minmax(0, 1.32fr) minmax(360px, 0.88fr);
-      gap: 14px;
+      grid-template-columns: minmax(0, 1.56fr) minmax(350px, 0.78fr);
+      gap: 12px;
     }
 
     .detail-stage {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
       min-height: 0;
     }
 
@@ -670,9 +675,9 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 14px;
+      padding: 6px;
       position: relative;
-      background: rgba(8, 9, 12, 0.9);
+      background: #000;
     }
 
     .detail-photo-card img {
@@ -1070,10 +1075,10 @@
     .dock-link:hover { color: #fff; }
 
     @media (max-width: 1220px) {
-      .stage { padding: 68px 74px 104px; }
-      .exif-cluster { gap: 12px; font-size: 12.5px; }
-      .act-btn { padding: 7px 11px; font-size: 12.5px; }
-      .detail-body { grid-template-columns: minmax(0, 1.15fr) minmax(340px, 0.9fr); gap: 12px; }
+      .stage { padding: 2px 4px; }
+      .exif-cluster { gap: 11px; font-size: 12.5px; }
+      .act-btn { padding: 5px 9px; font-size: 12px; }
+      .detail-body { grid-template-columns: minmax(0, 1.36fr) minmax(334px, 0.82fr); gap: 10px; }
       .hist-main-svg { height: 96px; }
       .meta-rows { font-size: 12px; gap: 6px 10px; }
     }
@@ -1170,9 +1175,16 @@
         </button>
       </div>
 
-      <!-- 底部：決定操作列＋檔案資訊與拍攝參數列 -->
+      <!-- 底部：左下檔名與星等＋右下相機決定列，最底一條薄型曝光參數列（最小化遮擋 3:2 照片） -->
       <div class="hud-bottom">
-        <div class="action-bar-wrap">
+        <div class="bottom-dock-row">
+          <div class="file-cluster glass-panel" style="pointer-events:auto; padding:6px 11px;">
+            <span class="file-title mono" id="file-name">DSC01234</span>
+            <button class="kind-pill mono" id="kind-pill" title="點擊切換示範檔案類型">JPG＋RAW</button>
+            <span class="star-pill mono" id="star-pill">★1</span>
+            <span class="lock-pill" id="lock-pill">🔒 已保護精選</span>
+          </div>
+
           <div class="action-bar glass-panel">
             <button class="act-btn btn-del" data-action="discard">
               <span class="keycap">◀</span> 都不留
@@ -1191,21 +1203,15 @@
         </div>
 
         <div class="bottom-telemetry glass-panel">
-          <div class="file-cluster">
-            <span class="file-title mono" id="file-name">DSC01234</span>
-            <button class="kind-pill mono" id="kind-pill" title="點擊切換示範檔案類型">JPG＋RAW</button>
-            <span class="star-pill mono" id="star-pill">★1</span>
-            <span class="lock-pill" id="lock-pill">🔒 已保護精選</span>
-          </div>
-
           <div class="exif-cluster mono">
             <span class="exif-item">1/250<span class="unit">s</span></span>
             <span class="exif-item">F2.8</span>
             <span class="exif-item"><span class="unit">ISO</span>125</span>
             <span class="exif-item highlight">±0.0<span class="unit">EV</span></span>
             <span class="exif-item">9.0mm</span>
-            <span class="exif-item" style="color:var(--fg-muted)">2025-03-24 18:55</span>
+            <span class="exif-item" style="color:var(--fg-muted)">2026-06-19 18:29</span>
           </div>
+          <span class="mono" style="font-size:11.5px; color:var(--fg-muted); white-space:nowrap;">5472×3648 (3:2) · F 原圖放大</span>
         </div>
       </div>
     </div>
@@ -1254,7 +1260,7 @@
             <img src="./sample.jpg" alt="詳細檢視縮圖">
           </div>
           <div class="detail-action-strip glass-panel">
-            <span class="mono" style="font-size:12px; color:var(--fg-muted);" id="detail-file-name">DSC01234 · 3648 × 5472</span>
+            <span class="mono" style="font-size:12px; color:var(--fg-muted);" id="detail-file-name">DSC01234 · 5472 × 3648 (3:2)</span>
             <div style="display:flex; gap:6px;">
               <button class="act-btn btn-del" style="padding:6px 11px; font-size:12.5px;" data-action="discard"><span class="keycap">◀</span> 都不留</button>
               <button class="act-btn btn-star" style="padding:6px 11px; font-size:12.5px;" data-action="keep-both"><span class="keycap">▲</span> ★ 都留</button>
@@ -1300,7 +1306,7 @@
             <div>
               <div class="card-head" style="margin-bottom:8px;">
                 <span class="card-title mono">Shooting Info / 拍攝參數</span>
-                <span class="mono" style="font-size:11.5px; color:var(--fg-muted);">2025-03-24 18:55</span>
+                <span class="mono" style="font-size:11.5px; color:var(--fg-muted);">2026-06-19 18:29</span>
               </div>
 
               <div class="exposure-hero mono">
@@ -1422,7 +1428,7 @@
         document.getElementById('hud-counter').textContent = `100-${padded} / 1900`;
         document.getElementById('detail-counter').textContent = `100-${padded} / 1900`;
         document.getElementById('file-name').textContent = `DSC0${padded}`;
-        document.getElementById('detail-file-name').textContent = `DSC0${padded} · 3648 × 5472`;
+        document.getElementById('detail-file-name').textContent = `DSC0${padded} · 5472 × 3648 (3:2)`;
         document.getElementById('cnt-jpg').textContent = String(cntJpg);
         document.getElementById('cnt-star').textContent = String(cntStar);
         document.getElementById('cnt-del').textContent = String(cntDel);

@@ -97,7 +97,9 @@
      - 直接以 `<img src="thumbnailLink">` 繪進 canvas 會因 Google 縮圖網域缺少 CORS 標頭造成 tainted canvas 報錯。實作時需在「詳細資訊模式」開啟（或背景快取）時，改用 Drive API `files.get?alt=media` 搭配 Bearer token 或透過可取 Blob 的預覽來源（例如已有 ARW 內嵌預覽 Blob 或下載較小圖檔）轉成同源 Object URL / `ImageBitmap` 才能安全繪製真實直方圖；若為節省流量也可考慮只在切換到詳細模式時才按需計算，並在載入中顯示骨架佔位。
   3. **DISP 鍵與既有規格快捷鍵的協調**：
      - 目前 `docs/spec.md` 第 6.1 節為 `I` 鍵開關拍攝資訊（2 態）；新設計改為 `D` 鍵循環三態（資訊顯示 → 詳細資訊 → 無資訊）。實作時建議同時支援 `D` 與 `I` 鍵（皆可循環三態），並由 Claude 決定是否同步更新 `docs/spec.md`。
-  4. **檔案驗證與測試備註**：
+  4. **3:2 橫式照片最大化排版調整（依補充需求）**：
+     - 全系列 6 個畫面已改以 3:2 橫式照片（`2400×1600` / `5472×3648`）最大化呈現為基準：`a-sort.html` 照片滿版無留白（`padding: 0`）搭配上下微暗保護漸層確保白字清晰；`b-sort.html` 舞台改為幾乎滿版（`padding: 4px 6px`）並將底部檔案資訊與決定鍵收整為緊湊結構，釋放最大垂直高度與左右寬度；`c-sort.html` 收窄右側機身欄（232px / iPad 216px）並縮薄上下條，讓零遮擋 3:2 觀景窗更寬大；詳細資訊模式亦同步擴大左側照片欄比例；`home.html`、`review.html`、`complete.html` 的縮圖與預覽框全部對齊標準 `3:2` 比例避免裁切，範例拍攝時間統一改為 `2026-06-19 18:29`。
+  5. **檔案驗證與測試備註**：
      - 已透過 Node 腳本驗證全部 7 個 HTML 的內嵌 JS 語法與標籤結構無誤，並以 `grep` 稽核確認零外部網路／CDN 連線且無任何相機品牌商標或名稱（僅於詳細 EXIF 欄位列出 `DSC-RX100M7`）。
      - 本任務不修改 `src/` 與 `package.json`，且獨立 worktree 未安裝 `node_modules`，因此未重複執行 `npm test` / `npm run lint` / `npm run build`；另外 sandbox 環境無法啟動本機 Chrome 截圖，1440×900 與 1180×820 的實際瀏覽器視覺檢視建議由主人或 Claude 直接開啟 `docs/design/007-camera-ui/index.html` 確認。
 
