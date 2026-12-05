@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>待刪除複查：相機索引顯示（方向 B）— 照片去留分類器</title>
+  <style>
+    :root {
+      --bg: #08090c;
+      --surface: rgba(16, 18, 24, 0.88);
+      --border: rgba(255, 255, 255, 0.13);
+      --border-strong: rgba(255, 255, 255, 0.24);
+      --fg: #f4f6fa;
+      --fg-muted: #9aa2b1;
+      --accent: #ff921c;
+      --accent-soft: rgba(255, 146, 28, 0.18);
+      --star: #f6c945;
+      --danger: #ff4d4f;
+      --danger-soft: rgba(255, 77, 79, 0.18);
+      --ok: #3cd070;
+      --mono: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', ui-monospace, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+      --radius: 6px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+    .review-shell {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 14px 20px 12px;
+      gap: 12px;
+      background: radial-gradient(circle at 50% 0%, #12151e 0%, #08090c 65%);
+      overflow: hidden;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    /* 頂部索引列 */
+    .index-header {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 14px;
+    }
+
+    .head-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .back-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 4px;
+      border: 1px solid var(--border-strong);
+      color: var(--fg);
+      text-decoration: none;
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .back-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    .index-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+
+    .head-title {
+      font-size: 14.5px;
+      font-weight: 700;
+    }
+
+    .head-sub {
+      font-size: 12px;
+      color: var(--fg-muted);
+    }
+
+    .filter-pills {
+      display: inline-flex;
+      gap: 6px;
+    }
+
+    .f-pill {
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--fg-muted);
+      cursor: pointer;
+    }
+
+    .f-pill.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: #fff;
+    }
+
+    /* 主體：相機索引顯示格（左多格縮圖＋右選取詳情與快速救回） */
+    .index-main {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) 310px;
+      gap: 12px;
+    }
+
+    .grid-wrap {
+      padding: 12px;
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-auto-rows: minmax(140px, 1fr);
+      gap: 10px;
+      align-content: start;
+    }
+
+    .thumb-cell {
+      position: relative;
+      border-radius: 4px;
+      border: 2px solid rgba(255, 255, 255, 0.12);
+      background: #050608;
+      overflow: hidden;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 0.12s ease, transform 0.12s ease;
+    }
+
+    .thumb-cell:hover {
+      border-color: rgba(255, 255, 255, 0.42);
+    }
+
+    /* 相機索引焦點橘框 */
+    .thumb-cell.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(255, 146, 28, 0.32);
+    }
+
+    .thumb-img-box {
+      flex: 1;
+      min-height: 0;
+      background: #000;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .thumb-img-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .cell-seq {
+      position: absolute;
+      top: 5px;
+      left: 5px;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 5px;
+      background: rgba(0, 0, 0, 0.78);
+      color: #fff;
+      border-radius: 2px;
+    }
+
+    .cell-star {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 5px;
+      background: rgba(0, 0, 0, 0.82);
+      color: var(--star);
+      border: 1px solid rgba(246, 201, 69, 0.5);
+      border-radius: 2px;
+    }
+
+    .cell-foot {
+      padding: 6px 8px;
+      background: rgba(14, 16, 21, 0.94);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .cell-name {
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .kind-mini {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 2px;
+      white-space: nowrap;
+    }
+
+    .kind-mini.both {
+      background: rgba(255, 77, 79, 0.2);
+      color: #ff9c9c;
+      border: 1px solid rgba(255, 77, 79, 0.45);
+    }
+
+    .kind-mini.raw {
+      background: rgba(255, 146, 28, 0.16);
+      color: #ffc582;
+      border: 1px solid rgba(255, 146, 28, 0.45);
+    }
+
+    /* 右側：選取縮圖放大與救回面板 */
+    .inspector {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 12px 14px;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .ins-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+
+    .ins-photo {
+      flex: 1;
+      min-height: 0;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: #040506;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+      overflow: hidden;
+    }
+
+    .ins-photo img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+
+    .ins-info {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+    }
+
+    .ins-row {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      padding-bottom: 4px;
+    }
+
+    .ins-row .k { color: var(--fg-muted); }
+
+    .rescue-group {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 12px;
+      border-radius: 4px;
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--fg);
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    .btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+
+    .btn.star {
+      border-color: var(--accent);
+      background: linear-gradient(180deg, rgba(255, 146, 28, 0.3), rgba(255, 146, 28, 0.14));
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .btn.danger {
+      border-color: var(--danger);
+      background: var(--danger);
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .btn.danger:hover { filter: brightness(1.08); }
+
+    /* 底部總結與全部丟垃圾桶列 */
+    .index-footer {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 9px 14px;
+    }
+
+    .summary-stats {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-size: 13px;
+    }
+
+    .summary-stats strong { color: var(--accent); }
+
+    /* 確認丟進垃圾桶彈窗 */
+    .modal-mask {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(4, 5, 8, 0.72);
+      backdrop-filter: blur(4px);
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .modal-mask.open { display: flex; }
+
+    .confirm-box {
+      width: min(460px, 100%);
+      background: #14171e;
+      border: 1px solid var(--danger);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.8);
+    }
+
+    .confirm-head {
+      padding: 12px 16px;
+      background: var(--danger-soft);
+      border-bottom: 1px solid rgba(255, 77, 79, 0.35);
+      font-size: 14px;
+      font-weight: 700;
+      color: #ffb0b0;
+    }
+
+    .confirm-body {
+      padding: 16px 18px;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .confirm-note {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 4px;
+      background: rgba(60, 208, 112, 0.1);
+      border: 1px solid rgba(60, 208, 112, 0.32);
+      font-size: 12.5px;
+      color: #b7f2cc;
+    }
+
+    .confirm-foot {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      background: rgba(9, 11, 15, 0.7);
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 72px;
+      transform: translateX(-50%);
+      padding: 9px 16px;
+      border-radius: 4px;
+      border: 1px solid var(--accent);
+      background: rgba(16, 18, 24, 0.96);
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.16s ease;
+      z-index: 60;
+    }
+
+    .toast.show { opacity: 1; }
+
+    .review-shell.is-embed .embed-hide { display: none; }
+
+    @media (max-width: 1220px) {
+      .index-main { grid-template-columns: minmax(0, 1.5fr) 280px; }
+      .grid-wrap { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(136px, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="review-shell" id="shell">
+    <!-- 頂部工具列 -->
+    <header class="index-header panel">
+      <div class="head-left">
+        <a class="back-btn" href="./home.html" title="返回首頁">←</a>
+        <span class="index-badge mono">▦ INDEX VIEW · 待刪除複查</span>
+        <div>
+          <div class="head-title">2026-12-03 台南</div>
+          <div class="head-sub">方向鍵移動橘框檢視，點擊可即時救回</div>
+        </div>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:8px;">
+        <div class="filter-pills">
+          <button class="f-pill active" data-filter="all">全部 (12)</button>
+          <button class="f-pill" data-filter="both">JPG＋RAW (7)</button>
+          <button class="f-pill" data-filter="raw">只有 RAW (5)</button>
+        </div>
+        <a class="btn embed-hide" style="padding:5px 10px; font-size:12px;" href="./index.html">← 總覽</a>
+      </div>
+    </header>
+
+    <!-- 主區域：多格索引牆 + 右側救回檢視 -->
+    <main class="index-main">
+      <section class="grid-wrap panel" id="thumb-grid" aria-label="待刪除縮圖索引牆"></section>
+
+      <aside class="inspector panel" aria-label="選取照片詳情與救回">
+        <div class="ins-head">
+          <span class="mono" style="font-size:13px; font-weight:700; color:var(--accent);" id="ins-name">DSC01208</span>
+          <span class="kind-mini both mono" id="ins-kind">JPG＋RAW</span>
+        </div>
+
+        <div class="ins-photo">
+          <img id="ins-img" src="./sample.jpg" alt="選取照片預覽">
+        </div>
+
+        <div class="ins-info mono">
+          <div class="ins-row"><span class="k">原決定</span><span id="ins-reason">都不留（兩檔皆待刪）</span></div>
+          <div class="ins-row"><span class="k">預計釋放</span><span id="ins-size">28.2 MB</span></div>
+          <div class="ins-row"><span class="k">拍攝參數</span><span>1/250 · F2.8 · ISO125</span></div>
+          <div class="ins-row"><span class="k">相機星等</span><span id="ins-star" style="color:var(--star)">—</span></div>
+        </div>
+
+        <div class="rescue-group">
+          <button class="btn star" id="rescue-both">▲ 救回並 ★ 都留（JPG+RAW）</button>
+          <button class="btn" id="rescue-jpg">▶ 救回並留 JPG</button>
+        </div>
+      </aside>
+    </main>
+
+    <!-- 底部統計與丟垃圾桶按鈕 -->
+    <footer class="index-footer panel">
+      <div class="summary-stats mono">
+        <span>待刪除：<strong id="sum-groups">12 組</strong>（<span id="sum-files">19</span> 個檔案）</span>
+        <span>預計釋放空間：<strong id="sum-mb">306.4 MB</strong></span>
+        <span style="color:var(--fg-muted); font-size:12px;">◀▶▲▼ 移動橘框</span>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <a class="btn" href="./complete.html">返回完成摘要</a>
+        <button class="btn danger" id="trash-all-btn">全部丟進垃圾桶…</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 全部丟進垃圾桶確認框 -->
+  <div class="modal-mask" id="trash-modal" role="dialog" aria-modal="true" aria-label="確認丟進垃圾桶">
+    <div class="confirm-box">
+      <div class="confirm-head">⚠ 確認將待刪除檔案移至 Google Drive 垃圾桶</div>
+      <div class="confirm-body">
+        即將把 <strong class="mono" id="m-groups">12 組（19 個檔案，共 306.4 MB）</strong> 移至 Google Drive 垃圾桶，並自動清理已清空的原始子資料夾（例如 <code class="mono">DCIM/100MSDCF/</code>）。
+        <div class="confirm-note">
+          安全保證：只執行移入垃圾桶（trashed），絕不做永久刪除；30 天內皆可從 Google Drive 垃圾桶還原。
+        </div>
+      </div>
+      <div class="confirm-foot">
+        <button class="btn" id="m-cancel">取消</button>
+        <button class="btn danger" id="m-confirm">確認丟進垃圾桶</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      if (new URLSearchParams(location.search).get('embed') === '1') {
+        document.getElementById('shell').classList.add('is-embed');
+      }
+
+      let items = [
+        { id: 1, name: 'DSC01208', kind: 'both', mb: 28.2, files: 2, star: 0, filter: 'none', pos: '50% 25%' },
+        { id: 2, name: 'DSC01209', kind: 'raw', mb: 21.8, files: 1, star: 0, filter: 'brightness(0.95)', pos: '50% 35%' },
+        { id: 3, name: 'DSC01211', kind: 'both', mb: 28.6, files: 2, star: 1, filter: 'contrast(1.06)', pos: '50% 20%' },
+        { id: 4, name: 'DSC01214', kind: 'raw', mb: 21.4, files: 1, star: 0, filter: 'saturate(0.9)', pos: '50% 45%' },
+        { id: 5, name: 'DSC01218', kind: 'both', mb: 29.1, files: 2, star: 0, filter: 'brightness(0.9)', pos: '50% 15%' },
+        { id: 6, name: 'DSC01220', kind: 'both', mb: 27.9, files: 2, star: 0, filter: 'contrast(0.94)', pos: '50% 30%' },
+        { id: 7, name: 'DSC01223', kind: 'raw', mb: 22.0, files: 1, star: 0, filter: 'brightness(1.04)', pos: '50% 40%' },
+        { id: 8, name: 'DSC01227', kind: 'both', mb: 28.4, files: 2, star: 0, filter: 'saturate(1.08)', pos: '50% 22%' },
+        { id: 9, name: 'DSC01229', kind: 'raw', mb: 21.6, files: 1, star: 0, filter: 'brightness(0.88)', pos: '50% 38%' },
+        { id: 10, name: 'DSC01233', kind: 'both', mb: 28.1, files: 2, star: 0, filter: 'contrast(1.03)', pos: '50% 28%' },
+        { id: 11, name: 'DSC01237', kind: 'raw', mb: 21.3, files: 1, star: 0, filter: 'saturate(0.85)', pos: '50% 32%' },
+        { id: 12, name: 'DSC01241', kind: 'both', mb: 28.0, files: 2, star: 0, filter: 'brightness(0.96)', pos: '50% 24%' }
+      ];
+
+      let activeFilter = 'all';
+      let selectedId = 1;
+      let toastTimer = null;
+
+      const grid = document.getElementById('thumb-grid');
+      const modal = document.getElementById('trash-modal');
+
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 1400);
+      }
+
+      function getFiltered() {
+        return activeFilter === 'all' ? items : items.filter((it) => it.kind === activeFilter);
+      }
+
+      function updateSummary() {
+        const totalFiles = items.reduce((s, x) => s + x.files, 0);
+        const totalMb = items.reduce((s, x) => s + x.mb, 0);
+        document.getElementById('sum-groups').textContent = `${items.length} 組`;
+        document.getElementById('sum-files').textContent = String(totalFiles);
+        document.getElementById('sum-mb').textContent = `${totalMb.toFixed(1)} MB`;
+        document.getElementById('m-groups').textContent = `${items.length} 組（${totalFiles} 個檔案，共 ${totalMb.toFixed(1)} MB）`;
+
+        const bothCount = items.filter((x) => x.kind === 'both').length;
+        const rawCount = items.filter((x) => x.kind === 'raw').length;
+        document.querySelector('[data-filter="all"]').textContent = `全部 (${items.length})`;
+        document.querySelector('[data-filter="both"]').textContent = `JPG＋RAW (${bothCount})`;
+        document.querySelector('[data-filter="raw"]').textContent = `只有 RAW (${rawCount})`;
+      }
+
+      function renderInspector(item) {
+        if (!item) {
+          document.getElementById('ins-name').textContent = '無待刪除項目';
+          document.getElementById('ins-reason').textContent = '—';
+          document.getElementById('ins-size').textContent = '0 MB';
+          document.getElementById('ins-star').textContent = '—';
+          return;
+        }
+        document.getElementById('ins-name').textContent = item.name;
+        const kindEl = document.getElementById('ins-kind');
+        kindEl.textContent = item.kind === 'both' ? 'JPG＋RAW' : '只有 RAW';
+        kindEl.className = 'kind-mini mono ' + item.kind;
+        document.getElementById('ins-reason').textContent =
+          item.kind === 'both' ? '都不留（JPG+RAW 皆刪）' : '當初選「留 JPG」（僅刪 RAW）';
+        document.getElementById('ins-size').textContent = `${item.mb.toFixed(1)} MB`;
+        document.getElementById('ins-star').textContent = item.star ? `★${item.star}（手動確認刪除）` : '無星號';
+        document.getElementById('ins-img').style.filter = item.filter;
+      }
+
+      function renderGrid() {
+        const list = getFiltered();
+        if (list.length > 0 && !list.some((x) => x.id === selectedId)) {
+          selectedId = list[0].id;
+        }
+        grid.innerHTML = '';
+        list.forEach((item, idx) => {
+          const card = document.createElement('div');
+          card.className = 'thumb-cell' + (item.id === selectedId ? ' selected' : '');
+          card.innerHTML = `
+            <div class="thumb-img-box">
+              <img src="./sample.jpg" alt="${item.name}" style="filter:${item.filter}; object-position:${item.pos};">
+              <span class="cell-seq mono">${String(idx + 1).padStart(3, '0')}</span>
+              ${item.star ? `<span class="cell-star mono">★${item.star}</span>` : ''}
+            </div>
+            <div class="cell-foot">
+              <span class="cell-name mono">${item.name}</span>
+              <span class="kind-mini mono ${item.kind}">${item.kind === 'both' ? 'JPG+RAW' : '只有 RAW'}</span>
+            </div>
+          `;
+          card.addEventListener('click', () => {
+            selectedId = item.id;
+            renderGrid();
+          });
+          grid.appendChild(card);
+        });
+        const cur = list.find((x) => x.id === selectedId) || null;
+        renderInspector(cur);
+        updateSummary();
+      }
+
+      function rescueSelected(mode) {
+        const item = items.find((x) => x.id === selectedId);
+        if (!item) return;
+        items = items.filter((x) => x.id !== selectedId);
+        showToast(mode === 'both' ? `已救回 ${item.name} → ★ 都留（JPG+RAW + 精選捷徑）` : `已救回 ${item.name} → 留 JPG`);
+        renderGrid();
+      }
+
+      document.querySelectorAll('[data-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-filter]').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          activeFilter = btn.dataset.filter;
+          renderGrid();
+        });
+      });
+
+      document.getElementById('rescue-both').addEventListener('click', () => rescueSelected('both'));
+      document.getElementById('rescue-jpg').addEventListener('click', () => rescueSelected('jpg'));
+
+      document.getElementById('trash-all-btn').addEventListener('click', () => {
+        if (items.length === 0) return;
+        modal.classList.add('open');
+      });
+      document.getElementById('m-cancel').addEventListener('click', () => modal.classList.remove('open'));
+      document.getElementById('m-confirm').addEventListener('click', () => {
+        modal.classList.remove('open');
+        const count = items.length;
+        items = [];
+        renderGrid();
+        showToast(`已將 ${count} 組檔案移至 Drive 垃圾桶，並清理空資料夾`);
+      });
+
+      document.addEventListener('keydown', (e) => {
+        const list = getFiltered();
+        if (!list.length) return;
+        const idx = list.findIndex((x) => x.id === selectedId);
+        const cols = window.innerWidth <= 1220 ? 3 : 4;
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          selectedId = list[(idx + 1) % list.length].id;
+          renderGrid();
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          selectedId = list[(idx - 1 + list.length) % list.length].id;
+          renderGrid();
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          selectedId = list[Math.min(list.length - 1, idx + cols)].id;
+          renderGrid();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          selectedId = list[Math.max(0, idx - cols)].id;
+          renderGrid();
+        } else if (e.key === 'Escape') {
+          modal.classList.remove('open');
+        }
+      });
+
+      renderGrid();
+    })();
+  </script>
+</body>
+</html>

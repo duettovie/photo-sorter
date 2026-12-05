@@ -1,0 +1,1418 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>方向 C：觀景窗＋實體轉盤側欄 — 照片去留分類器</title>
+  <style>
+    :root {
+      --bg: #050607;
+      --body-rail: #121417;
+      --lcd-bg: #171d1b;
+      --lcd-border: #2c3834;
+      --lcd-fg: #e2eee8;
+      --border: #282c32;
+      --fg: #eef2f5;
+      --fg-muted: #8b949e;
+      --accent: #ff7a00;
+      --accent-soft: rgba(255, 122, 0, 0.18);
+      --star: #f7c948;
+      --danger: #ff453a;
+      --led-ok: #30d158;
+      --mono: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', ui-monospace, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--sans);
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .page-root {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    .layout {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 268px;
+      background: var(--bg);
+      overflow: hidden;
+      transition: grid-template-columns 0.18s ease;
+    }
+
+    .layout[data-mode="detail"] {
+      grid-template-columns: minmax(0, 1fr) 416px;
+    }
+
+    .layout[data-mode="clean"] {
+      grid-template-columns: 1fr 0px;
+    }
+
+    /* ========== 左側：電子觀景窗（EVF）照片零遮擋區域 ========== */
+    .evf-pane {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: #000;
+    }
+
+    .evf-top-strip {
+      height: 40px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      background: #08090b;
+      border-bottom: 1px solid #1b1e23;
+      font-size: 13px;
+    }
+
+    .layout[data-mode="clean"] .evf-top-strip,
+    .layout[data-mode="clean"] .evf-bottom-strip {
+      display: none;
+    }
+
+    .evf-folder {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .evf-tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border: 1px solid #3c424b;
+      color: var(--fg-muted);
+      letter-spacing: 0.05em;
+    }
+
+    .evf-stage {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 24px;
+      background: #000;
+    }
+
+    .layout[data-mode="clean"] .evf-stage {
+      padding: 0;
+    }
+
+    /* 細緻的觀景窗對焦框角線 */
+    .reticle-box {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .reticle-mark {
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      border-color: rgba(255, 255, 255, 0.2);
+      border-style: solid;
+      pointer-events: none;
+    }
+    .rm-tl { top: 0; left: 0; border-width: 1px 0 0 1px; }
+    .rm-tr { top: 0; right: 0; border-width: 1px 1px 0 0; }
+    .rm-bl { bottom: 0; left: 0; border-width: 0 0 1px 1px; }
+    .rm-br { bottom: 0; right: 0; border-width: 0 1px 1px 0; }
+
+    .layout[data-mode="clean"] .reticle-mark { display: none; }
+
+    .evf-photo {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: block;
+      transition: transform 0.16s ease, opacity 0.16s ease;
+    }
+
+    .evf-photo.anim-left { transform: translateX(-38px); opacity: 0.35; }
+    .evf-photo.anim-right { transform: translateX(38px); opacity: 0.35; }
+    .evf-photo.anim-up { transform: translateY(-26px) scale(1.02); opacity: 0.65; }
+
+    /* EVF 底部獨立純黑參數黑帶（照片零覆蓋） */
+    .evf-bottom-strip {
+      height: 46px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 0 18px;
+      background: #08090b;
+      border-top: 1px solid #1f2329;
+    }
+
+    .evf-file-group {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      white-space: nowrap;
+    }
+
+    .evf-filename {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .kind-chip {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border: 1px solid #59606b;
+      color: #fff;
+      background: #14171c;
+      cursor: pointer;
+    }
+
+    .kind-chip.is-jpg { border-color: #64b5f6; color: #9fd4ff; }
+    .kind-chip.is-raw { border-color: var(--accent); color: #ffc17a; }
+
+    .star-chip {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--star);
+      padding: 1px 6px;
+      border: 1px solid rgba(247, 201, 72, 0.45);
+      background: rgba(247, 201, 72, 0.08);
+    }
+
+    .lock-chip {
+      display: none;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      padding: 2px 6px;
+    }
+
+    .lock-chip.visible { display: inline-flex; }
+
+    .evf-params {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 14px;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+
+    .evf-params .ev-hi {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    /* 背景錯誤頂部警示帶（出現在觀景窗上方） */
+    .evf-error-bar {
+      display: none;
+      position: absolute;
+      top: 48px;
+      left: 16px;
+      right: 16px;
+      z-index: 40;
+      background: rgba(42, 12, 12, 0.96);
+      border: 1.5px solid var(--danger);
+      padding: 10px 14px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.75);
+    }
+
+    .evf-error-bar.open {
+      display: flex;
+    }
+
+    .err-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+    }
+
+    .err-badge {
+      background: var(--danger);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 6px;
+      white-space: nowrap;
+    }
+
+    .err-btns {
+      display: flex;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    /* 決定回饋徽章（浮現在觀景窗下緣） */
+    .evf-feedback {
+      position: absolute;
+      left: 50%;
+      bottom: 62px;
+      transform: translateX(-50%) scale(0.94);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 35;
+      background: rgba(12, 14, 17, 0.95);
+      border: 1.5px solid var(--accent);
+      padding: 10px 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      transition: opacity 0.14s ease, transform 0.14s ease;
+    }
+
+    .evf-feedback.show {
+      opacity: 1;
+      transform: translateX(-50%) scale(1);
+    }
+
+    .evf-feedback.tone-star { border-color: var(--star); }
+    .evf-feedback.tone-del { border-color: var(--danger); }
+
+    /* 左滑星號保護確認彈窗（觀景窗正中） */
+    .evf-modal-mask {
+      display: none;
+      position: absolute;
+      inset: 0;
+      z-index: 45;
+      background: rgba(0, 0, 0, 0.62);
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .evf-modal-mask.open { display: flex; }
+
+    .evf-guard-box {
+      width: min(440px, 100%);
+      background: #14171b;
+      border: 2px solid var(--accent);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.85);
+    }
+
+    .guard-stripe {
+      height: 5px;
+      background: repeating-linear-gradient(
+        -45deg,
+        var(--accent),
+        var(--accent) 8px,
+        #1a1d22 8px,
+        #1a1d22 16px
+      );
+    }
+
+    .guard-inner {
+      padding: 16px 18px;
+    }
+
+    .guard-h {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .guard-p {
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--fg);
+      margin-bottom: 14px;
+    }
+
+    .guard-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .rail-btn {
+      font-family: var(--sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 13px;
+      border: 1px solid #484f59;
+      background: #1c2026;
+      color: #fff;
+      cursor: pointer;
+    }
+
+    .rail-btn:hover { border-color: #fff; }
+
+    .rail-btn.accent {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: #08090b;
+      font-weight: 700;
+    }
+
+    /* ========== 右側：機身控制與機頂 LCD 側欄 ========== */
+    .camera-rail {
+      background: var(--body-rail);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 12px 14px;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .layout[data-mode="clean"] .camera-rail {
+      padding: 0;
+      border-left: none;
+    }
+
+    /* 1. 機頂單色 LCD 顯示區（序號、記憶卡 LED、電池佇列） */
+    .top-lcd {
+      background: var(--lcd-bg);
+      border: 1.5px solid var(--lcd-border);
+      border-radius: 4px;
+      padding: 10px 11px;
+      color: var(--lcd-fg);
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.5);
+    }
+
+    .lcd-row-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-size: 11px;
+      color: #93aca3;
+    }
+
+    .led-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+
+    .access-led {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--led-ok);
+      box-shadow: 0 0 7px var(--led-ok);
+    }
+
+    .access-led.busy {
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+    }
+
+    .access-led.err {
+      background: var(--danger);
+      box-shadow: 0 0 9px var(--danger);
+    }
+
+    .lcd-counter {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #f3fbf7;
+      margin-bottom: 8px;
+    }
+
+    .lcd-hw-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid rgba(154, 185, 174, 0.2);
+      padding-top: 7px;
+      font-size: 11.5px;
+    }
+
+    .lcd-hw-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* 2. 中段：一般模式顯示「實體控制轉盤」，詳細模式顯示「直方圖＋曝光量尺＋參數表」 */
+    .rail-normal-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .layout[data-mode="detail"] .rail-normal-panel {
+      display: none;
+    }
+
+    .wheel-section {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 0;
+    }
+
+    .wheel-title {
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--fg-muted);
+      margin-bottom: 10px;
+    }
+
+    /* 相機十字轉盤（Control Wheel） */
+    .control-wheel {
+      position: relative;
+      width: 196px;
+      height: 196px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #272b33 0%, #16181d 65%, #0e1013 100%);
+      border: 2px solid #353a44;
+      box-shadow: inset 0 2px 6px rgba(255, 255, 255, 0.06), 0 10px 26px rgba(0, 0, 0, 0.55);
+    }
+
+    .wheel-btn {
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: #d8dee6;
+      cursor: pointer;
+      font-family: var(--sans);
+      transition: all 0.12s ease;
+      border-radius: 8px;
+    }
+
+    .wheel-btn:hover, .wheel-btn.flash {
+      color: #fff;
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .wheel-btn .w-arr {
+      font-size: 13px;
+      line-height: 1;
+      color: var(--accent);
+    }
+
+    .wheel-btn .w-lbl {
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .wheel-up {
+      top: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 78px;
+      height: 46px;
+    }
+
+    .wheel-up .w-arr { color: var(--star); }
+
+    .wheel-down {
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 74px;
+      height: 44px;
+    }
+
+    .wheel-left {
+      left: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 56px;
+      height: 62px;
+    }
+
+    .wheel-left .w-arr { color: #ff756e; }
+    .wheel-left:hover, .wheel-left.flash {
+      border-color: var(--danger);
+      background: rgba(255, 69, 58, 0.2);
+    }
+
+    .wheel-right {
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 56px;
+      height: 62px;
+    }
+
+    .wheel-center {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 66px;
+      height: 66px;
+      border-radius: 50%;
+      border: 2px solid var(--accent);
+      background: radial-gradient(circle at 40% 35%, #2c2116, #141210);
+      color: #fff;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+    }
+
+    .wheel-center:hover {
+      background: var(--accent);
+      color: #08090b;
+    }
+
+    .wheel-center span {
+      font-size: 9.5px;
+      opacity: 0.78;
+    }
+
+    /* 側欄統計卡片 */
+    .stats-card {
+      background: #0c0e11;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 10px 11px;
+    }
+
+    .stats-head {
+      font-size: 11px;
+      color: var(--fg-muted);
+      letter-spacing: 0.06em;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 7px;
+    }
+
+    .stat-cell {
+      background: #13161b;
+      border: 1px solid #23272e;
+      padding: 6px 8px;
+    }
+
+    .stat-cell .k {
+      font-size: 11px;
+      color: var(--fg-muted);
+    }
+
+    .stat-cell .v {
+      font-size: 15px;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    /* ========== 詳細模式右側專業分析面板 ========== */
+    .rail-detail-panel {
+      display: none;
+      flex: 1;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .layout[data-mode="detail"] .rail-detail-panel {
+      display: flex;
+    }
+
+    .detail-box {
+      background: #0b0d10;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 9px 11px;
+    }
+
+    .detail-box-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.06em;
+      margin-bottom: 7px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .ev-meter {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 8px;
+      padding-top: 7px;
+      border-top: 1px solid #1e2228;
+    }
+
+    .ev-ticks {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10.5px;
+      color: var(--fg-muted);
+      position: relative;
+    }
+
+    .ev-ticks .ev-zero {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .ev-bar {
+      height: 6px;
+      background: repeating-linear-gradient(
+        90deg,
+        #3b414b 0px,
+        #3b414b 2px,
+        transparent 2px,
+        transparent 16px
+      );
+      position: relative;
+    }
+
+    .ev-pointer {
+      position: absolute;
+      top: -2px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 6px;
+      height: 10px;
+      background: var(--accent);
+    }
+
+    .detail-spec-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 12px;
+      font-size: 12px;
+    }
+
+    .ds-row {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px solid #1b1f25;
+      padding-bottom: 4px;
+      gap: 6px;
+    }
+
+    .ds-k { color: var(--fg-muted); white-space: nowrap; }
+    .ds-v { font-weight: 700; text-align: right; white-space: nowrap; }
+
+    .detail-mini-actions {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .mini-act-btn {
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 7px 4px;
+      border: 1px solid #353b44;
+      background: #16191f;
+      color: #fff;
+      cursor: pointer;
+    }
+
+    .mini-act-btn:hover { border-color: var(--accent); }
+    .mini-act-btn.star { border-color: var(--accent); background: var(--accent-soft); }
+
+    /* 側欄最底部按鍵提示 */
+    .rail-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--fg-muted);
+      border-top: 1px solid #22262d;
+      padding-top: 8px;
+    }
+
+    .disp-switch-btn {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      color: #fff;
+      cursor: pointer;
+    }
+
+    /* 無資訊模式復原鈕 */
+    .clean-btn {
+      display: none;
+      position: absolute;
+      top: 14px;
+      right: 16px;
+      z-index: 30;
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 5px 10px;
+      background: rgba(12, 14, 17, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: rgba(255, 255, 255, 0.5);
+      cursor: pointer;
+    }
+
+    .clean-btn:hover {
+      color: #fff;
+      border-color: var(--accent);
+      background: #121417;
+    }
+
+    .layout[data-mode="clean"] .clean-btn { display: block; }
+
+    /* 設計稿模擬切換列（獨立頂部細條，embed=1 或收合時隱藏） */
+    .mockup-dock {
+      flex-shrink: 0;
+      height: 32px;
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 0 12px;
+      background: #0f1216;
+      border-bottom: 1px solid #262b33;
+      font-size: 11px;
+    }
+
+    .page-root.is-embed .mockup-dock,
+    .page-root.dock-hidden .mockup-dock { display: none; }
+
+    .dock-tag { color: var(--accent); font-weight: 700; margin-right: 3px; }
+
+    .dock-btn {
+      font-family: var(--sans);
+      font-size: 11px;
+      color: #cbd2dc;
+      background: #0d0f12;
+      border: 1px solid #2e333b;
+      padding: 2px 7px;
+      cursor: pointer;
+    }
+
+    .dock-btn:hover, .dock-btn.active {
+      color: #fff;
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .dock-link {
+      color: var(--fg-muted);
+      text-decoration: none;
+      border-left: 1px solid #2e333b;
+      padding-left: 7px;
+      margin-left: 3px;
+    }
+
+    .dock-link:hover { color: #fff; }
+
+    @media (max-width: 1220px) {
+      .layout { grid-template-columns: minmax(0, 1fr) 244px; }
+      .layout[data-mode="detail"] { grid-template-columns: minmax(0, 1fr) 388px; }
+      .evf-params { gap: 11px; font-size: 12.5px; }
+      .layout[data-mode="detail"] .evf-params { gap: 9px; font-size: 11.5px; }
+      .layout[data-mode="detail"] .evf-time { display: none; }
+      .control-wheel { width: 178px; height: 178px; }
+      .wheel-center { width: 58px; height: 58px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page-root" id="page-root">
+    <!-- 設計稿模擬控制列 -->
+    <div class="mockup-dock" aria-label="設計稿狀態模擬列">
+      <span class="dock-tag">C 觀景窗轉盤</span>
+      <button class="dock-btn active" data-dock-mode="info">資訊</button>
+      <button class="dock-btn" data-dock-mode="detail">詳細</button>
+      <button class="dock-btn" data-dock-mode="clean">無資訊</button>
+      <button class="dock-btn" id="dock-kind">格式</button>
+      <button class="dock-btn" id="dock-guard">星號保護</button>
+      <button class="dock-btn" id="dock-error">背景錯誤</button>
+      <button class="dock-btn" id="dock-hide" title="隱藏模擬列看純淨全螢幕">隱藏</button>
+      <a class="dock-link" href="./index.html">← 總覽</a>
+    </div>
+
+  <div class="layout" id="layout" data-mode="info">
+    <!-- 左側：電子觀景窗區域 -->
+    <section class="evf-pane">
+
+      <header class="evf-top-strip">
+        <div class="evf-folder">
+          <span class="evf-tag mono">EVF PLAYBACK</span>
+          <span style="font-weight:600;">2026-12-03 台南</span>
+          <span class="mono" style="color:var(--fg-muted);" id="evf-seq">100-0123 / 1900</span>
+        </div>
+        <div class="mono" style="font-size:12px; color:var(--fg-muted);">
+          F 原圖放大 · D 切換 DISP
+        </div>
+      </header>
+
+      <!-- 背景錯誤警示帶 -->
+      <div class="evf-error-bar" id="error-bar" role="alert">
+        <div class="err-left">
+          <span class="err-badge mono">SYNC ERR</span>
+          <span>背景搬檔失敗（2 項重試逾時）：DSC01231.ARW、DSC01232 精選捷徑</span>
+        </div>
+        <div class="err-btns">
+          <button class="rail-btn" id="err-close">隱藏</button>
+          <button class="rail-btn accent" id="err-retry">立即重試</button>
+        </div>
+      </div>
+
+      <div class="evf-stage">
+        <div class="reticle-box">
+          <span class="reticle-mark rm-tl"></span>
+          <span class="reticle-mark rm-tr"></span>
+          <span class="reticle-mark rm-bl"></span>
+          <span class="reticle-mark rm-br"></span>
+          <img id="evf-photo" class="evf-photo" src="./sample.jpg" alt="示範照片 DSC01234">
+        </div>
+
+        <!-- 決定回饋 -->
+        <div class="evf-feedback" id="evf-feedback" role="status" aria-live="polite">
+          <span id="fb-icon" style="font-size:18px;">★</span>
+          <div>
+            <div id="fb-main" style="font-size:14px; font-weight:700;">★ 都留（已保護精選）</div>
+            <div id="fb-sub" class="mono" style="font-size:11.5px; color:var(--fg-muted);">JPG → JPG/ + 精選捷徑 · RAW → RAW/</div>
+          </div>
+        </div>
+
+        <!-- 左滑星號保護確認彈窗 -->
+        <div class="evf-modal-mask" id="guard-mask" role="dialog" aria-modal="true" aria-label="相機星等保護警告">
+          <div class="evf-guard-box">
+            <div class="guard-stripe"></div>
+            <div class="guard-inner">
+              <div class="guard-h">
+                <span>▲ 星號保護提示</span>
+                <span class="star-chip mono">★1</span>
+              </div>
+              <p class="guard-p">
+                這張在相機上打過 <strong>1 星</strong>，再按一次 <strong>◀ 都不留</strong> 確認刪除（將移至 <code>待刪除/</code>）。
+              </p>
+              <div class="guard-actions">
+                <button class="rail-btn" id="guard-cancel">取消 [Esc]</button>
+                <button class="rail-btn accent" id="guard-confirm">確認刪除 [◀]</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 觀景窗底部純黑參數列 -->
+      <footer class="evf-bottom-strip">
+        <div class="evf-file-group">
+          <span class="evf-filename mono" id="evf-file">DSC01234</span>
+          <button class="kind-chip mono" id="kind-chip" title="點擊切換示範檔案類型">JPG＋RAW</button>
+          <span class="star-chip mono">★1</span>
+          <span class="lock-chip" id="lock-chip">🔒 精選鎖定</span>
+        </div>
+
+        <div class="evf-params mono">
+          <span>1/250</span>
+          <span>F2.8</span>
+          <span>ISO125</span>
+          <span class="ev-hi">±0.0</span>
+          <span>9.0mm</span>
+          <span class="evf-time" style="color:var(--fg-muted)">2025-03-24 18:55</span>
+        </div>
+      </footer>
+
+      <button class="clean-btn" id="clean-disp">DISP [D]</button>
+    </section>
+
+    <!-- 右側：機身控制與機頂 LCD 面板 -->
+    <aside class="camera-rail" aria-label="機身操控面板">
+      <!-- 機頂單色 LCD 副螢幕 -->
+      <div class="top-lcd">
+        <div class="lcd-row-top mono">
+          <span>FOLDER 100</span>
+          <span class="led-wrap" id="led-trigger" title="點擊模擬背景錯誤">
+            <span class="access-led" id="access-led"></span>
+            <span id="led-text">DRIVE OK</span>
+          </span>
+        </div>
+        <div class="lcd-counter mono" id="lcd-counter">0123 / 1900</div>
+        <div class="lcd-hw-row mono">
+          <span class="lcd-hw-item">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M6 3h9l4 4v14H6V3z"/>
+              <path d="M9.5 6.5v3M12.5 6.5v3"/>
+            </svg>
+            <span id="card-state">已同步</span>
+          </span>
+          <span class="lcd-hw-item">
+            <svg width="22" height="13" viewBox="0 0 28 16" fill="none" stroke="currentColor" stroke-width="1.6">
+              <rect x="1" y="1.5" width="22" height="13" rx="1.5"/>
+              <path d="M23.5 5.5h2.5v5h-2.5"/>
+              <rect id="c-seg-1" x="3.5" y="4" width="4" height="8" fill="currentColor" stroke="none"/>
+              <rect id="c-seg-2" x="9.5" y="4" width="4" height="8" fill="currentColor" stroke="none"/>
+              <rect id="c-seg-3" x="15.5" y="4" width="4" height="8" fill="currentColor" stroke="none"/>
+            </svg>
+            <span id="queue-state">Q:0</span>
+          </span>
+        </div>
+      </div>
+
+      <!-- 一般資訊模式：控制轉盤 + 統計 -->
+      <div class="rail-normal-panel">
+        <div class="wheel-section">
+          <div class="wheel-title mono">CONTROL WHEEL</div>
+          <div class="control-wheel" aria-label="相機四向控制轉盤">
+            <button class="wheel-btn wheel-up" data-action="keep-both" title="★ 都留（▲ 或空白鍵）">
+              <span class="w-arr">▲</span>
+              <span class="w-lbl">★ 都留</span>
+            </button>
+            <button class="wheel-btn wheel-left" data-action="discard" title="都不留（◀）">
+              <span class="w-arr">◀</span>
+              <span class="w-lbl">不留</span>
+            </button>
+            <button class="wheel-btn wheel-right" data-action="keep-jpg" title="留 JPG（▶）">
+              <span class="w-arr">▶</span>
+              <span class="w-lbl">留JPG</span>
+            </button>
+            <button class="wheel-btn wheel-down" data-action="undo" title="復原上一張（▼ 或 Z）">
+              <span class="w-arr">▼</span>
+              <span class="w-lbl">復原</span>
+            </button>
+            <button class="wheel-center" id="wheel-disp" title="按 D 切換顯示模式">
+              DISP
+              <span>[D]</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="stats-card">
+          <div class="stats-head mono">
+            <span>SESSION STATS</span>
+            <span style="color:var(--star)">★ 42</span>
+          </div>
+          <div class="stats-grid mono">
+            <div class="stat-cell">
+              <div class="k">留 JPG</div>
+              <div class="v" id="cnt-jpg">84</div>
+            </div>
+            <div class="stat-cell">
+              <div class="k">★ 都留</div>
+              <div class="v" style="color:var(--star)" id="cnt-star">16</div>
+            </div>
+            <div class="stat-cell">
+              <div class="k">都不留</div>
+              <div class="v" style="color:#ff867c" id="cnt-del">22</div>
+            </div>
+            <div class="stat-cell">
+              <div class="k">預計省下</div>
+              <div class="v" style="color:var(--accent)" id="cnt-save">1.42G</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 詳細模式：直方圖 + 曝光刻度尺 + 完整參數表 -->
+      <div class="rail-detail-panel">
+        <div class="detail-box">
+          <div class="detail-box-title mono">
+            <span>HISTOGRAM (RGB + Y)</span>
+            <span style="color:var(--fg-muted)">28.2 MB</span>
+          </div>
+          <svg width="100%" height="94" viewBox="0 0 320 96" preserveAspectRatio="none" style="display:block; background:#050607; border:1px solid #20242a;">
+            <line x1="80" y1="0" x2="80" y2="96" stroke="#1b1f25" stroke-dasharray="2 2"/>
+            <line x1="160" y1="0" x2="160" y2="96" stroke="#1b1f25" stroke-dasharray="2 2"/>
+            <line x1="240" y1="0" x2="240" y2="96" stroke="#1b1f25" stroke-dasharray="2 2"/>
+            <path d="M0 96 L18 92 L42 78 L72 58 L108 42 L148 26 L186 18 L224 16 L256 32 L286 58 L308 82 L320 96 Z" fill="rgba(255,82,82,0.3)" stroke="#ff6b6b" stroke-width="1.2"/>
+            <path d="M0 96 L16 90 L38 72 L68 52 L102 38 L142 22 L178 24 L214 34 L248 22 L280 48 L304 78 L320 96 Z" fill="rgba(48,209,88,0.25)" stroke="#30d158" stroke-width="1.2"/>
+            <path d="M0 96 L14 82 L34 60 L64 42 L98 32 L134 38 L170 36 L208 46 L244 38 L278 64 L306 86 L320 96 Z" fill="rgba(90,200,250,0.25)" stroke="#5ac8fa" stroke-width="1.2"/>
+            <path d="M0 96 L16 88 L40 72 L70 54 L106 38 L144 22 L182 20 L218 28 L250 24 L282 50 L306 80 L320 96 Z" fill="rgba(255,255,255,0.12)" stroke="#ffffff" stroke-width="1.2"/>
+          </svg>
+
+          <!-- 相機曝光補償刻度尺 -->
+          <div class="ev-meter mono">
+            <div class="ev-ticks">
+              <span>-3</span><span>-2</span><span>-1</span><span class="ev-zero">0.0 EV</span><span>+1</span><span>+2</span><span>+3</span>
+            </div>
+            <div class="ev-bar"><span class="ev-pointer"></span></div>
+          </div>
+        </div>
+
+        <div class="detail-box" style="flex:1; display:flex; flex-direction:column; justify-content:space-between;">
+          <div>
+            <div class="detail-box-title mono">
+              <span>EXIF TELEMETRY</span>
+              <span style="color:var(--star)">★1</span>
+            </div>
+            <div class="detail-spec-grid">
+              <div class="ds-row"><span class="ds-k">快門</span><span class="ds-v mono">1/250 s</span></div>
+              <div class="ds-row"><span class="ds-k">光圈</span><span class="ds-v mono">F2.8</span></div>
+              <div class="ds-row"><span class="ds-k">ISO</span><span class="ds-v mono">125</span></div>
+              <div class="ds-row"><span class="ds-k">焦距</span><span class="ds-v mono">9.0mm</span></div>
+              <div class="ds-row"><span class="ds-k">模式</span><span class="ds-v">光圈優先 (A)</span></div>
+              <div class="ds-row"><span class="ds-k">測光</span><span class="ds-v">多重測光</span></div>
+              <div class="ds-row"><span class="ds-k">白平衡</span><span class="ds-v">自動</span></div>
+              <div class="ds-row"><span class="ds-k">閃光燈</span><span class="ds-v">未觸發</span></div>
+              <div class="ds-row"><span class="ds-k">解析度</span><span class="ds-v mono">3648×5472</span></div>
+              <div class="ds-row"><span class="ds-k">機身</span><span class="ds-v mono">DSC-RX100M7</span></div>
+              <div class="ds-row"><span class="ds-k">JPG 大小</span><span class="ds-v mono">6.4 MB</span></div>
+              <div class="ds-row"><span class="ds-k">ARW 大小</span><span class="ds-v mono">21.8 MB</span></div>
+              <div class="ds-row"><span class="ds-k">拍攝時間</span><span class="ds-v mono">2025-03-24 18:55</span></div>
+              <div class="ds-row"><span class="ds-k">色彩空間</span><span class="ds-v mono">sRGB</span></div>
+            </div>
+          </div>
+
+          <div class="detail-mini-actions" style="margin-top:8px;">
+            <button class="mini-act-btn" data-action="discard">◀ 不留</button>
+            <button class="mini-act-btn star" data-action="keep-both">▲ ★都留</button>
+            <button class="mini-act-btn" data-action="keep-jpg">▶ 留JPG</button>
+            <button class="mini-act-btn" data-action="undo">Z 復原</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="rail-foot mono">
+        <span id="mode-label">MODE 1/3</span>
+        <button class="disp-switch-btn" id="rail-disp">DISP [D]</button>
+      </div>
+    </aside>
+  </div>
+  </div>
+
+  <script>
+    (function () {
+      const modes = ['info', 'detail', 'clean'];
+      const kinds = [
+        { label: 'JPG＋RAW', cls: '' },
+        { label: '只有 JPG', cls: 'is-jpg' },
+        { label: '只有 RAW', cls: 'is-raw' }
+      ];
+
+      let modeIdx = 0;
+      let kindIdx = 0;
+      let photoNo = 123;
+      let hasStar = true;
+      let guardArmed = false;
+      let hasError = false;
+      let pendingQueue = 0;
+      let cntJpg = 84, cntStar = 16, cntDel = 22, saveGb = 1.42;
+      let fbTimer = null;
+
+      const pageRoot = document.getElementById('page-root');
+      const layout = document.getElementById('layout');
+      const photo = document.getElementById('evf-photo');
+      const feedback = document.getElementById('evf-feedback');
+      const guardMask = document.getElementById('guard-mask');
+      const errorBar = document.getElementById('error-bar');
+      const led = document.getElementById('access-led');
+      const ledText = document.getElementById('led-text');
+      const cardState = document.getElementById('card-state');
+      const queueState = document.getElementById('queue-state');
+      const lockChip = document.getElementById('lock-chip');
+
+      if (new URLSearchParams(location.search).get('embed') === '1') {
+        pageRoot.classList.add('is-embed');
+      }
+
+      function setMode(name) {
+        const idx = modes.indexOf(name);
+        if (idx === -1) return;
+        modeIdx = idx;
+        layout.dataset.mode = name;
+        document.getElementById('mode-label').textContent = `MODE ${idx + 1}/3`;
+        document.querySelectorAll('[data-dock-mode]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.dockMode === name);
+        });
+      }
+
+      function cycleMode() {
+        setMode(modes[(modeIdx + 1) % modes.length]);
+      }
+
+      function updateCounters() {
+        const padded = String(photoNo).padStart(4, '0');
+        document.getElementById('evf-seq').textContent = `100-${padded} / 1900`;
+        document.getElementById('lcd-counter').textContent = `${padded} / 1900`;
+        document.getElementById('evf-file').textContent = `DSC0${padded}`;
+        document.getElementById('cnt-jpg').textContent = String(cntJpg);
+        document.getElementById('cnt-star').textContent = String(cntStar);
+        document.getElementById('cnt-del').textContent = String(cntDel);
+        document.getElementById('cnt-save').textContent = `${saveGb.toFixed(2)}G`;
+      }
+
+      function updateSyncUi() {
+        led.classList.remove('busy', 'err');
+        if (hasError) {
+          led.classList.add('err');
+          ledText.textContent = 'SYNC ERR';
+          cardState.textContent = '同步失敗';
+          queueState.textContent = 'ERR:2';
+        } else if (pendingQueue > 0) {
+          led.classList.add('busy');
+          ledText.textContent = 'WRITING…';
+          cardState.textContent = '搬檔中';
+          queueState.textContent = `Q:${pendingQueue}`;
+        } else {
+          ledText.textContent = 'DRIVE OK';
+          cardState.textContent = '已同步';
+          queueState.textContent = 'Q:0';
+        }
+        document.getElementById('c-seg-3').style.opacity = pendingQueue >= 1 || hasError ? '0.2' : '1';
+        document.getElementById('c-seg-2').style.opacity = pendingQueue >= 3 || hasError ? '0.2' : '1';
+      }
+
+      function enqueueMove() {
+        pendingQueue += 1;
+        updateSyncUi();
+        setTimeout(() => {
+          pendingQueue = Math.max(0, pendingQueue - 1);
+          updateSyncUi();
+        }, 1200);
+      }
+
+      function flashWheel(selector) {
+        const btn = document.querySelector(selector);
+        if (!btn) return;
+        btn.classList.add('flash');
+        setTimeout(() => btn.classList.remove('flash'), 200);
+      }
+
+      function showFeedback(icon, main, sub, tone) {
+        feedback.className = 'evf-feedback show' + (tone ? ' ' + tone : '');
+        document.getElementById('fb-icon').textContent = icon;
+        document.getElementById('fb-main').textContent = main;
+        document.getElementById('fb-sub').textContent = sub;
+        clearTimeout(fbTimer);
+        fbTimer = setTimeout(() => feedback.classList.remove('show'), 1150);
+      }
+
+      function animatePhoto(cls) {
+        photo.classList.remove('anim-left', 'anim-right', 'anim-up');
+        void photo.offsetWidth;
+        photo.classList.add(cls);
+        setTimeout(() => photo.classList.remove(cls), 180);
+      }
+
+      function runAction(action) {
+        if (action === 'discard') {
+          flashWheel('.wheel-left');
+          if (hasStar && !guardArmed) {
+            guardArmed = true;
+            guardMask.classList.add('open');
+            return;
+          }
+          guardArmed = false;
+          guardMask.classList.remove('open');
+          cntDel += 1;
+          saveGb += 0.03;
+          photoNo += 1;
+          lockChip.classList.remove('visible');
+          updateCounters();
+          enqueueMove();
+          animatePhoto('anim-left');
+          showFeedback('✕', '已排入待刪除', 'JPG + RAW → 待刪除/', 'tone-del');
+        } else if (action === 'keep-both') {
+          flashWheel('.wheel-up');
+          guardArmed = false;
+          guardMask.classList.remove('open');
+          cntStar += 1;
+          photoNo += 1;
+          lockChip.classList.add('visible');
+          updateCounters();
+          enqueueMove();
+          animatePhoto('anim-up');
+          showFeedback('🔒', '★ 都留（精選鎖定）', 'JPG → JPG/ + 精選捷徑 · RAW → RAW/', 'tone-star');
+        } else if (action === 'keep-jpg') {
+          flashWheel('.wheel-right');
+          guardArmed = false;
+          guardMask.classList.remove('open');
+          cntJpg += 1;
+          saveGb += 0.02;
+          photoNo += 1;
+          lockChip.classList.remove('visible');
+          updateCounters();
+          enqueueMove();
+          animatePhoto('anim-right');
+          showFeedback('✓', '已保留 JPG', 'JPG → JPG/ · RAW → 待刪除/', '');
+        } else if (action === 'undo') {
+          flashWheel('.wheel-down');
+          guardArmed = false;
+          guardMask.classList.remove('open');
+          photoNo = Math.max(1, photoNo - 1);
+          updateCounters();
+          enqueueMove();
+          showFeedback('↶', '已復原上一張', '檔案搬回原位並放回佇列最前', '');
+        }
+      }
+
+      function cycleKind() {
+        kindIdx = (kindIdx + 1) % kinds.length;
+        const k = kinds[kindIdx];
+        const chip = document.getElementById('kind-chip');
+        chip.textContent = k.label;
+        chip.className = 'kind-chip mono' + (k.cls ? ' ' + k.cls : '');
+      }
+
+      document.getElementById('wheel-disp').addEventListener('click', cycleMode);
+      document.getElementById('rail-disp').addEventListener('click', cycleMode);
+      document.getElementById('clean-disp').addEventListener('click', cycleMode);
+      document.getElementById('kind-chip').addEventListener('click', cycleKind);
+
+      document.querySelectorAll('[data-action]').forEach((b) => {
+        b.addEventListener('click', () => runAction(b.dataset.action));
+      });
+
+      document.querySelectorAll('[data-dock-mode]').forEach((b) => {
+        b.addEventListener('click', () => {
+          guardMask.classList.remove('open');
+          errorBar.classList.remove('open');
+          setMode(b.dataset.dockMode);
+        });
+      });
+
+      document.getElementById('dock-kind').addEventListener('click', cycleKind);
+      document.getElementById('dock-hide').addEventListener('click', () => {
+        pageRoot.classList.add('dock-hidden');
+      });
+      document.getElementById('dock-guard').addEventListener('click', () => {
+        errorBar.classList.remove('open');
+        setMode('info');
+        guardArmed = true;
+        guardMask.classList.add('open');
+      });
+      document.getElementById('dock-error').addEventListener('click', () => {
+        guardMask.classList.remove('open');
+        setMode('info');
+        hasError = true;
+        updateSyncUi();
+        errorBar.classList.add('open');
+      });
+      document.getElementById('led-trigger').addEventListener('click', () => {
+        hasError = !hasError;
+        updateSyncUi();
+        errorBar.classList.toggle('open', hasError);
+      });
+
+      document.getElementById('guard-cancel').addEventListener('click', () => {
+        guardArmed = false;
+        guardMask.classList.remove('open');
+      });
+      document.getElementById('guard-confirm').addEventListener('click', () => runAction('discard'));
+
+      document.getElementById('err-close').addEventListener('click', () => errorBar.classList.remove('open'));
+      document.getElementById('err-retry').addEventListener('click', () => {
+        errorBar.classList.remove('open');
+        hasError = false;
+        pendingQueue = 2;
+        updateSyncUi();
+        showFeedback('↻', '重試同步中…', '2 項搬檔已重新送出', '');
+        setTimeout(() => {
+          pendingQueue = 0;
+          updateSyncUi();
+          showFeedback('✓', '同步恢復正常', '所有背景工作已完成', '');
+        }, 1200);
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'd' || e.key === 'D' || e.key === 'i' || e.key === 'I') {
+          e.preventDefault();
+          cycleMode();
+        } else if (e.key === 'Escape') {
+          guardArmed = false;
+          guardMask.classList.remove('open');
+          errorBar.classList.remove('open');
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          runAction('discard');
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          runAction('keep-jpg');
+        } else if (e.key === 'ArrowUp' || e.key === ' ') {
+          e.preventDefault();
+          runAction('keep-both');
+        } else if (e.key === 'ArrowDown' || e.key === 'z' || e.key === 'Z') {
+          e.preventDefault();
+          runAction('undo');
+        }
+      });
+
+      function applyHash() {
+        const h = location.hash.replace('#', '');
+        guardMask.classList.remove('open');
+        errorBar.classList.remove('open');
+        if (h === 'detail') setMode('detail');
+        else if (h === 'clean') setMode('clean');
+        else if (h === 'guard') {
+          setMode('info');
+          guardArmed = true;
+          guardMask.classList.add('open');
+        } else if (h === 'error') {
+          setMode('info');
+          hasError = true;
+          updateSyncUi();
+          errorBar.classList.add('open');
+        } else {
+          setMode('info');
+        }
+      }
+
+      window.addEventListener('hashchange', applyHash);
+      applyHash();
+      updateSyncUi();
+    })();
+  </script>
+</body>
+</html>

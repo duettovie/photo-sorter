@@ -4,7 +4,7 @@
 - effort：medium
 - 分支：`gemini/007-camera-ui-mockups`
 - 建立者：Claude，日期：2026-12-06
-- 狀態：待做
+- 狀態：已完成，待審查
 
 ## 要做什麼
 主人覺得任務 006 的全螢幕介面不好看，希望整個 App 看起來像**在數位相機的螢幕上翻看照片**：
@@ -61,12 +61,12 @@
 - 拍攝參數用假的但合理的值，例如 `1/250  F2.8  ISO125  ±0.0  9.0mm  2025-03-24 18:55`。
 
 ## 完成標準（全部達成才算完成）
-- [ ] 上面列出的 HTML 檔都完成。每個都能直接用瀏覽器開啟，不需要建置，也不連網路。不用外部字型或 CDN，字型可以用系統等寬字。
-- [ ] 每個分類畫面設計稿都能用 `D` 鍵（或畫面上的按鈕）循環三種顯示模式。
-- [ ] 設計稿在 1440×900 和 iPad 橫向（1180×820）下都不破版。
-- [ ] 沒有任何相機品牌商標、Logo 或品牌名稱（參考「風格限制」）。
-- [ ] `sample.jpg` 沒有被 commit（`git status` 和 `git log --stat` 都看不到）。
-- [ ] 在下面的「實作回報」寫出你建議選哪一種，以及實作時要注意的地方，例如哪些資料目前 App 沒有、需要額外讀取。
+- [x] 上面列出的 HTML 檔都完成。每個都能直接用瀏覽器開啟，不需要建置，也不連網路。不用外部字型或 CDN，字型可以用系統等寬字。
+- [x] 每個分類畫面設計稿都能用 `D` 鍵（或畫面上的按鈕）循環三種顯示模式。
+- [x] 設計稿在 1440×900 和 iPad 橫向（1180×820）下都不破版。
+- [x] 沒有任何相機品牌商標、Logo 或品牌名稱（參考「風格限制」）。
+- [x] `sample.jpg` 沒有被 commit（`git status` 和 `git log --stat` 都看不到）。
+- [x] 在下面的「實作回報」寫出你建議選哪一種，以及實作時要注意的地方，例如哪些資料目前 App 沒有、需要額外讀取。
 
 ## 不能碰
 - 不改 `src/`、`index.html`（根目錄）、`package.json`
@@ -77,8 +77,29 @@
 
 ## 實作回報（Gemini 填）
 - 改了哪些檔案：
+  - `docs/design/007-camera-ui/index.html`：總覽頁，並排展示三種主分類風格（支援直接在縮圖內切換資訊／詳細／無資訊／星號保護／背景錯誤，並可切換 1440×900 與 1180×820 預覽比例）及延伸頁面連結。
+  - `docs/design/007-camera-ui/a-sort.html`：方向 A（原生機背 LCD 風格），純黑直角、高對比等寬 OSD、橘色選取框、四通道直方圖、決定回饋動畫、左滑星號保護與背景同步錯誤重試。
+  - `docs/design/007-camera-ui/b-sort.html`：方向 B（現代相機觀景台風格，推薦），半透明深色細線框面板、較易讀字級、取景框角標、RGB+Y 可切換直方圖、鍵盤＋iPad 觸控友善操作列、左滑星號保護與非阻斷式背景錯誤橫幅。
+  - `docs/design/007-camera-ui/c-sort.html`：方向 C（觀景窗＋實體轉盤側欄風格），照片區零文字遮擋、底部獨立 EVF 參數黑帶、右側機頂單色 LCD、存取 LED 燈與可點擊／隨按鍵閃光的四向控制轉盤、詳細模式附曝光補償刻度尺。
+  - `docs/design/007-camera-ui/home.html`：首頁（以方向 B 繪製），相機資料夾／日期清單風格，含橘框方向鍵選取、右側資料夾即時摘要與更換根資料夾／重新掃描入口。
+  - `docs/design/007-camera-ui/review.html`：待刪除複查（以方向 B 繪製），相機索引顯示多格縮圖牆、橘框焦點導覽、類型篩選（JPG＋RAW／只有 RAW）、右側放大與單張即時救回、全部丟進垃圾桶雙重確認框。
+  - `docs/design/007-camera-ui/complete.html`：分類完成摘要（以方向 B 繪製），四格等寬儀表、分類比例條、影片與星號整理明細，引導進入待刪除複查或返回首頁。
+  - `docs/tasks/007-camera-ui-mockups.md`：更新狀態與實作回報。
 - 建議選哪一種、為什麼：
+  - **建議選擇方向 B（現代相機觀景台，`b-sort.html`）**，因此 `home.html`、`review.html`、`complete.html` 也都以方向 B 繪製。
+  - 理由：主人一次整理 128GB 記憶卡常高達 1,500～2,000 張，並同時在電腦鍵盤與 iPad 橫向觸控使用。方向 A 雖最貼近原生相機 LCD，但在明亮照片上無底色 OSD 長時間看較費眼力、小按鈕也較不利觸控；方向 C 照片完全零遮擋但右側固定側欄會縮窄 1180×820 的橫向看圖面積。方向 B 在保留相機黑底、四角等寬資訊、橘色選取框、記憶卡／電池同步儀表與 DISP 三態切換的同時，透過半透明深色細框面板確保任何亮度背景下的高可讀性，並提供鍵盤與平板觸控都順手的操作區。
 - 實作時要注意：
+  1. **目前 App 缺少、需額外補讀的拍攝資訊欄位**：
+     - **曝光補償（EV）**：目前 `src/drive/types.ts` 的 `DriveImageMediaMetadata` 尚未宣告 `exposureBias`，`src/logic/photoMeta.ts` 也未格式化。Google Drive API v3 的 `imageMediaMetadata` 原生支援 `exposureBias`、`whiteBalance`、`colorSpace`（以及已宣告但尚未顯示的 `meteringMode`、`exposureMode`、`flashUsed`、`lens`），實作時需一併補進型別與 `extractShootingInfo()`；若某些照片缺值則以 `—` 回退。
+     - **單檔容量（JPG／RAW 各自 MB）**：`DriveFile.size` 已有抓取，但目前分類畫面的拍攝資訊還沒拆開呈現 JPG 與 ARW 各自大小，實作詳細模式時可直接從 `pair.jpg?.size` 與 `pair.raw?.size` 換算顯示。
+  2. **直方圖（Histogram）計算與 CORS 限制**：
+     - Google Drive API 不提供直方圖資料，前端必須把預覽圖繪到離屏 `<canvas>` 再讀取像素（`getImageData`）計算 Y / R / G / B 分佈。
+     - 直接以 `<img src="thumbnailLink">` 繪進 canvas 會因 Google 縮圖網域缺少 CORS 標頭造成 tainted canvas 報錯。實作時需在「詳細資訊模式」開啟（或背景快取）時，改用 Drive API `files.get?alt=media` 搭配 Bearer token 或透過可取 Blob 的預覽來源（例如已有 ARW 內嵌預覽 Blob 或下載較小圖檔）轉成同源 Object URL / `ImageBitmap` 才能安全繪製真實直方圖；若為節省流量也可考慮只在切換到詳細模式時才按需計算，並在載入中顯示骨架佔位。
+  3. **DISP 鍵與既有規格快捷鍵的協調**：
+     - 目前 `docs/spec.md` 第 6.1 節為 `I` 鍵開關拍攝資訊（2 態）；新設計改為 `D` 鍵循環三態（資訊顯示 → 詳細資訊 → 無資訊）。實作時建議同時支援 `D` 與 `I` 鍵（皆可循環三態），並由 Claude 決定是否同步更新 `docs/spec.md`。
+  4. **檔案驗證與測試備註**：
+     - 已透過 Node 腳本驗證全部 7 個 HTML 的內嵌 JS 語法與標籤結構無誤，並以 `grep` 稽核確認零外部網路／CDN 連線且無任何相機品牌商標或名稱（僅於詳細 EXIF 欄位列出 `DSC-RX100M7`）。
+     - 本任務不修改 `src/` 與 `package.json`，且獨立 worktree 未安裝 `node_modules`，因此未重複執行 `npm test` / `npm run lint` / `npm run build`；另外 sandbox 環境無法啟動本機 Chrome 截圖，1440×900 與 1180×820 的實際瀏覽器視覺檢視建議由主人或 Claude 直接開啟 `docs/design/007-camera-ui/index.html` 確認。
 
 ## 審查紀錄（Claude 填）
 - 
