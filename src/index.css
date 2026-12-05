@@ -509,6 +509,8 @@ code {
 }
 
 .sort-auth-banner {
+  position: relative;
+  z-index: 35;
   background: #92400e;
   color: #fffbeb;
   padding: 10px 16px;
@@ -1926,5 +1928,370 @@ code {
 
   .sort-btn {
     min-height: 56px;
+  }
+}
+
+/* ==================== 任務 006：分類畫面全螢幕照片與半透明疊層 ==================== */
+.sort-screen.is-fullscreen {
+  --sort-header-height: 56px;
+  --sort-footer-height: 76px;
+  --sort-top-offset: calc(var(--sort-header-height) + 10px);
+  --sort-bottom-offset: calc(var(--sort-footer-height) + 10px);
+  position: relative;
+  background: #000000;
+}
+
+.sort-screen.is-fullscreen.is-ui-hidden {
+  --sort-top-offset: calc(14px + env(safe-area-inset-top, 0px));
+  --sort-bottom-offset: calc(18px + env(safe-area-inset-bottom, 0px));
+}
+
+/* 照片舞台占滿整個瀏覽器可視範圍 */
+.sort-screen.is-fullscreen .sort-stage-container {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  padding: 0;
+  z-index: 1;
+  background: #000000;
+}
+
+.sort-screen.is-fullscreen .sort-photo-stage {
+  width: 100%;
+  height: 100%;
+}
+
+.sort-screen.is-fullscreen .sort-photo-img {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.sort-screen.is-fullscreen .sort-swipe-stamp {
+  top: calc(var(--sort-top-offset) + 8px);
+}
+
+.sort-screen.is-fullscreen .stamp-keep {
+  left: calc(24px + env(safe-area-inset-left, 0px));
+}
+
+.sort-screen.is-fullscreen .stamp-discard {
+  right: calc(24px + env(safe-area-inset-right, 0px));
+}
+
+/* 最上緣細線進度條 */
+.sort-screen.is-fullscreen .sort-progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 25;
+  background: rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+/* 上方半透明資訊列 */
+.sort-screen.is-fullscreen .sort-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  padding: calc(8px + env(safe-area-inset-top, 0px))
+    calc(12px + env(safe-area-inset-right, 0px)) 8px
+    calc(12px + env(safe-area-inset-left, 0px));
+  background: rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  gap: 6px 12px;
+  opacity: 0.44;
+  transition: opacity 0.18s ease;
+}
+
+.sort-screen.is-fullscreen .sort-header:hover,
+.sort-screen.is-fullscreen .sort-header.is-awake {
+  opacity: 1;
+}
+
+.sort-screen.is-fullscreen .sort-header-left {
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sort-screen.is-fullscreen .sort-folder-meta {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.sort-screen.is-fullscreen .sort-folder-title {
+  font-size: 0.88rem;
+  max-width: 180px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+.sort-screen.is-fullscreen .sort-progress-line {
+  gap: 5px;
+  font-size: 0.78rem;
+}
+
+.sort-screen.is-fullscreen .sort-progress-count {
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+.sort-screen.is-fullscreen .sort-stat-chip {
+  padding: 1px 7px;
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+.sort-screen.is-fullscreen .sort-orphan-note {
+  font-size: 0.74rem;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.sort-screen.is-fullscreen .sort-header-right {
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sort-screen.is-fullscreen .sort-tool-btn {
+  padding: 5px 10px;
+  font-size: 0.8rem;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #f8fafc;
+}
+
+.sort-screen.is-fullscreen .sort-tool-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.sort-screen.is-fullscreen .sort-queue-badge {
+  padding: 3px 8px;
+  font-size: 0.74rem;
+}
+
+/* 下方半透明浮動決定按鈕 */
+.sort-screen.is-fullscreen .sort-action-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  background: transparent;
+  border-top: none;
+  padding: 8px calc(16px + env(safe-area-inset-right, 0px))
+    calc(14px + env(safe-area-inset-bottom, 0px))
+    calc(16px + env(safe-area-inset-left, 0px));
+  pointer-events: none;
+  opacity: 0.44;
+  transition: opacity 0.18s ease;
+}
+
+.sort-screen.is-fullscreen .sort-action-bar:hover,
+.sort-screen.is-fullscreen .sort-action-bar.is-awake {
+  opacity: 1;
+}
+
+.sort-screen.is-fullscreen .sort-decision-group {
+  max-width: 580px;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.sort-screen.is-fullscreen .sort-action-bar .sort-btn {
+  pointer-events: auto;
+  min-width: 44px;
+  min-height: 48px;
+  padding: 7px 14px;
+  font-size: 0.92rem;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+.sort-screen.is-fullscreen .sort-btn-undo {
+  background: rgba(15, 23, 42, 0.56);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #f1f5f9;
+}
+
+.sort-screen.is-fullscreen .sort-btn-undo:hover:not(:disabled) {
+  background: rgba(30, 41, 59, 0.78);
+}
+
+.sort-screen.is-fullscreen .sort-btn-discard {
+  background: rgba(185, 28, 28, 0.48);
+  border-color: rgba(248, 113, 113, 0.72);
+  color: #fee2e2;
+}
+
+.sort-screen.is-fullscreen .sort-btn-discard:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.74);
+}
+
+.sort-screen.is-fullscreen .sort-btn-discard.is-confirming {
+  background: rgba(220, 38, 38, 0.92);
+  border-color: #fecaca;
+  color: #ffffff;
+}
+
+.sort-screen.is-fullscreen .sort-btn-star {
+  background: rgba(217, 119, 6, 0.6);
+  border-color: rgba(251, 191, 36, 0.85);
+  color: #fef3c7;
+  box-shadow: 0 4px 16px rgba(245, 158, 11, 0.26);
+}
+
+.sort-screen.is-fullscreen .sort-btn-star:hover:not(:disabled) {
+  background: rgba(217, 119, 6, 0.86);
+  color: #ffffff;
+}
+
+.sort-screen.is-fullscreen .sort-btn-keep {
+  background: rgba(5, 150, 105, 0.48);
+  border-color: rgba(52, 211, 153, 0.72);
+  color: #d1fae5;
+}
+
+.sort-screen.is-fullscreen .sort-btn-keep:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.74);
+}
+
+/* 角落半透明檔名與配對標籤 */
+.sort-screen.is-fullscreen .sort-filename-pill {
+  position: fixed;
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  z-index: 18;
+  padding: 4px 9px;
+  font-size: 0.76rem;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  opacity: 0.48;
+  transition: opacity 0.18s ease;
+  pointer-events: auto;
+}
+
+.sort-screen.is-fullscreen .sort-filename-pill:hover {
+  opacity: 1;
+}
+
+/* 重要訊息：不被上方列或下方按鈕蓋住，且 H 鍵隱藏介面時仍保持可見 */
+.sort-screen.is-fullscreen .sort-rating-badge {
+  position: fixed;
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  top: var(--sort-top-offset);
+  z-index: 22;
+}
+
+.sort-screen.is-fullscreen .sort-orphan-badge {
+  position: fixed;
+  left: 50%;
+  top: var(--sort-top-offset);
+  transform: translateX(-50%);
+  z-index: 22;
+}
+
+.sort-screen.is-fullscreen .sort-info-panel {
+  position: fixed;
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  top: var(--sort-top-offset);
+  z-index: 25;
+  max-height: calc(100dvh - var(--sort-top-offset) - var(--sort-bottom-offset));
+  overflow-y: auto;
+}
+
+.sort-screen.is-fullscreen .sort-discard-warning {
+  position: fixed;
+  left: 50%;
+  bottom: var(--sort-bottom-offset);
+  transform: translateX(-50%);
+  z-index: 26;
+}
+
+.sort-screen.is-fullscreen .sort-error-banner {
+  position: fixed;
+  top: var(--sort-top-offset);
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  z-index: 30;
+  border-radius: 10px;
+  border: 1px solid #dc2626;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+/* H 鍵「只看照片」模式：隱藏上方列、進度條、下方按鈕、檔名標籤 */
+.sort-screen.is-fullscreen.is-ui-hidden .sort-header,
+.sort-screen.is-fullscreen.is-ui-hidden .sort-progress-bar,
+.sort-screen.is-fullscreen.is-ui-hidden .sort-action-bar,
+.sort-screen.is-fullscreen.is-ui-hidden .sort-decision-group,
+.sort-screen.is-fullscreen.is-ui-hidden .sort-action-bar .sort-btn,
+.sort-screen.is-fullscreen.is-ui-hidden .sort-filename-pill {
+  opacity: 0 !important;
+  visibility: hidden;
+  pointer-events: none !important;
+}
+
+@media (max-width: 1080px) {
+  .sort-screen.is-fullscreen .sort-filename-pill {
+    bottom: var(--sort-bottom-offset);
+  }
+}
+
+@media (max-width: 820px) {
+  .sort-screen.is-fullscreen .sort-folder-title {
+    max-width: 140px;
+  }
+
+  .sort-screen.is-fullscreen .sort-orphan-note {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .sort-screen.is-fullscreen .sort-stat-secondary {
+    display: none;
+  }
+
+  .sort-screen.is-fullscreen .sort-action-bar {
+    padding: 8px calc(12px + env(safe-area-inset-right, 0px))
+      calc(12px + env(safe-area-inset-bottom, 0px))
+      calc(12px + env(safe-area-inset-left, 0px));
+  }
+}
+
+@media (pointer: coarse) {
+  .sort-screen.is-fullscreen .sort-tool-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 12px;
+  }
+
+  .sort-screen.is-fullscreen .sort-action-bar .sort-btn {
+    min-height: 52px;
+    min-width: 44px;
+  }
+
+  .sort-screen.is-fullscreen .sort-hide-ui-btn {
+    display: none;
   }
 }

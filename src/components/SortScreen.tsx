@@ -127,6 +127,9 @@ export function SortScreen({
   const [orphanIndex, setOrphanIndex] = useState(0);
   const [history, setHistory] = useState<DecisionHistoryEntry[]>([]);
   const [showInfo, setShowInfo] = useState(false);
+  const [isUiHidden, setIsUiHidden] = useState(false);
+  const [headerAwake, setHeaderAwake] = useState(false);
+  const [footerAwake, setFooterAwake] = useState(false);
   const [isOriginalOpen, setIsOriginalOpen] = useState(false);
   const [isEnteringReview, setIsEnteringReview] = useState(false);
   const [discardGuard, setDiscardGuard] = useState<DiscardGuardState>(
@@ -159,6 +162,44 @@ export function SortScreen({
     moved: boolean;
   } | null>(null);
   const lastTapTimeRef = useRef<number>(0);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const actionBarRef = useRef<HTMLElement | null>(null);
+  const [chromeHeights, setChromeHeights] = useState({ header: 56, footer: 76 });
+  const headerAwakeTimerRef = useRef<number | null>(null);
+  const footerAwakeTimerRef = useRef<number | null>(null);
+
+  const wakeHeader = useCallback(() => {
+    setHeaderAwake(true);
+    if (headerAwakeTimerRef.current !== null) {
+      window.clearTimeout(headerAwakeTimerRef.current);
+    }
+    headerAwakeTimerRef.current = window.setTimeout(() => {
+      setHeaderAwake(false);
+      headerAwakeTimerRef.current = null;
+    }, 2500);
+  }, []);
+
+  const wakeFooter = useCallback(() => {
+    setFooterAwake(true);
+    if (footerAwakeTimerRef.current !== null) {
+      window.clearTimeout(footerAwakeTimerRef.current);
+    }
+    footerAwakeTimerRef.current = window.setTimeout(() => {
+      setFooterAwake(false);
+      footerAwakeTimerRef.current = null;
+    }, 2500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (headerAwakeTimerRef.current !== null) {
+        window.clearTimeout(headerAwakeTimerRef.current);
+      }
+      if (footerAwakeTimerRef.current !== null) {
+        window.clearTimeout(footerAwakeTimerRef.current);
+      }
+    };
+  }, []);
 
   // 針對這次進入匯入資料夾建立獨立的資料夾快取與背景工作佇列
   const actionQueue = useMemo(() => {
@@ -271,6 +312,43 @@ export function SortScreen({
   }, [queueSnapshot.hasUnfinishedWork]);
 
   const isActiveSorting = phase === 'paired' || phase === 'orphans';
+
+  // 追蹤上方列與下方浮動按鈕的實際高度，讓星號徽章、錯誤列、拍攝資訊面板與左滑警告不重疊
+  useEffect(() => {
+    if (!isActiveSorting) {
+      return;
+    }
+
+    const updateHeights = () => {
+      const headerHeight = headerRef.current?.getBoundingClientRect().height ?? 56;
+      const footerHeight = actionBarRef.current?.getBoundingClientRect().height ?? 76;
+      setChromeHeights((prev) => {
+        const nextHeader = Math.ceil(headerHeight);
+        const nextFooter = Math.ceil(footerHeight);
+        if (prev.header === nextHeader && prev.footer === nextFooter) {
+          return prev;
+        }
+        return { header: nextHeader, footer: nextFooter };
+      });
+    };
+
+    updateHeights();
+
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+
+    const observer = new ResizeObserver(updateHeights);
+    if (headerRef.current) {
+      observer.observe(headerRef.current);
+    }
+    if (actionBarRef.current) {
+      observer.observe(actionBarRef.current);
+    }
+    return () => {
+      observer.disconnect();
+    };
+  }, [isActiveSorting]);
   const activeList = phase === 'orphans' ? orphanPhotos : pairedPhotos;
   const activeIndex = phase === 'orphans' ? orphanIndex : pairedIndex;
   const currentPair: PhotoPair | null = isActiveSorting
@@ -721,6 +799,14 @@ export function SortScreen({
           event.preventDefault();
           setShowInfo((prev) => !prev);
         }
+        return;
+      }
+
+      if (event.key === 'h' || event.key === 'H') {
+        if (isActiveSorting) {
+          event.preventDefault();
+          setIsUiHidden((prev) => !prev);
+        }
       }
     };
 
@@ -862,8 +948,29 @@ export function SortScreen({
   const keepRightLabel = isRawOnly ? '留下 RAW' : '留 JPG';
 
   return (
-    <div className="sort-screen">
-      <header className="sort-header">
+    <div
+      className={`sort-screen ${isActiveSorting ? 'is-fullscreen' : ''} ${
+        isActiveSorting && isUiHidden ? 'is-ui-hidden' : ''
+      }`}
+      style={
+        isActiveSorting
+          ? ({
+              '--sort-header-height': `${chromeHeights.header}px`,
+              '--sort-footer-height': `${chromeHeights.footer}px`,
+            } as React.CSSProperties)
+          : undefined
+      }
+    >
+      <header
+        ref={headerRef}
+        className={`sort-header ${headerAwake ? 'is-awake' : ''}`}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          if (event.pointerType !== 'mouse') {
+            wakeHeader();
+          }
+        }}
+      >
         <div className="sort-header-left">
           <button
             type="button"
@@ -885,14 +992,14 @@ export function SortScreen({
               <span className="sort-stat-chip sort-stat-discard">
                 都不留 {decisionStats.discard}
               </span>
-              <span className="sort-stat-chip sort-stat-savings">
+              <span className="sort-stat-chip sort-stat-savings sort-stat-secondary">
                 預計省下 {formatFileSize(decisionStats.totalPendingDeleteBytes)}
               </span>
-              <span className="sort-stat-chip sort-stat-rating">
+              <span className="sort-stat-chip sort-stat-rating sort-stat-secondary">
                 相機星號：{ratingSnapshot.ratedCount} 張
               </span>
               {phase === 'paired' && orphanPhotos.length > 0 && (
-                <span className="sort-orphan-note">
+                <span className="sort-orphan-note sort-stat-secondary">
                   另有 {orphanPhotos.length} 張落單照片稍後處理
                 </span>
               )}
@@ -935,6 +1042,14 @@ export function SortScreen({
                   看原圖 (F)
                 </button>
               )}
+              <button
+                type="button"
+                className="sort-tool-btn sort-hide-ui-btn"
+                onClick={() => setIsUiHidden(true)}
+                title="隱藏介面，只看照片 (H)"
+              >
+                隱藏 (H)
+              </button>
             </>
           )}
         </div>
@@ -948,7 +1063,11 @@ export function SortScreen({
       </div>
 
       {queueSnapshot.failedJobs.length > 0 && (
-        <div className="sort-error-banner" role="alert">
+        <div
+          className="sort-error-banner"
+          role="alert"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
           <div className="sort-error-list">
             <strong>
               背景同步失敗（已自動重試 3 次仍無法完成）：
@@ -1234,7 +1353,10 @@ export function SortScreen({
                     <div className="sort-placeholder-sub">
                       無法載入縮圖預覽（{currentPreviewFile?.name ?? currentPair?.stem}），仍可直接分類。
                     </div>
-                    <div className="sort-placeholder-actions">
+                    <div
+                      className="sort-placeholder-actions"
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
                       {currentPreviewFile && (
                         <button
                           type="button"
@@ -1263,99 +1385,108 @@ export function SortScreen({
                   </div>
                 )}
               </div>
-
-              {hasCurrentStar && (
-                <div
-                  className="sort-rating-badge"
-                  aria-label={`相機評等 ${currentRating} 星`}
-                >
-                  ⭐ {currentRating}
-                </div>
-              )}
-
-              {currentPairKind?.isOrphan && (
-                <div
-                  className={`sort-orphan-badge is-${currentPairKind.variant}`}
-                  aria-label={`落單照片：${currentPairKind.label}`}
-                >
-                  {currentPairKind.label}
-                </div>
-              )}
-
-              {discardWarning && (
-                <div className="sort-discard-warning" role="alert">
-                  {discardWarning}
-                </div>
-              )}
-
-              <div className="sort-filename-pill">
-                <span>{currentPair?.stem}</span>
-                {currentPairKind && (
-                  <span
-                    className={`sort-filename-pair-tag ${
-                      currentPairKind.isOrphan ? `is-${currentPairKind.variant}` : ''
-                    }`}
-                  >
-                    {currentPairKind.label}
-                  </span>
-                )}
-              </div>
-
-              {showInfo && currentShootingInfo && (
-                <aside
-                  className="sort-info-panel"
-                  aria-label="拍攝資訊"
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
-                  <div className="sort-info-header">
-                    <strong>拍攝資訊</strong>
-                    <button
-                      type="button"
-                      className="sort-info-close"
-                      onClick={() => setShowInfo(false)}
-                      aria-label="關閉拍攝資訊"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <dl className="sort-info-list">
-                    <div>
-                      <dt>快門</dt>
-                      <dd>{currentShootingInfo.shutterSpeed}</dd>
-                    </div>
-                    <div>
-                      <dt>光圈</dt>
-                      <dd>{currentShootingInfo.aperture}</dd>
-                    </div>
-                    <div>
-                      <dt>ISO</dt>
-                      <dd>{currentShootingInfo.iso}</dd>
-                    </div>
-                    <div>
-                      <dt>焦距</dt>
-                      <dd>{currentShootingInfo.focalLength}</dd>
-                    </div>
-                    <div>
-                      <dt>拍攝時間</dt>
-                      <dd>{currentShootingInfo.captureTime}</dd>
-                    </div>
-                    <div>
-                      <dt>解析度</dt>
-                      <dd>{currentShootingInfo.dimensions}</dd>
-                    </div>
-                    {currentShootingInfo.camera !== '—' && (
-                      <div>
-                        <dt>相機</dt>
-                        <dd>{currentShootingInfo.camera}</dd>
-                      </div>
-                    )}
-                  </dl>
-                </aside>
-              )}
             </div>
           </main>
 
-          <footer className="sort-action-bar">
+          {hasCurrentStar && (
+            <div
+              className="sort-rating-badge"
+              aria-label={`相機評等 ${currentRating} 星`}
+            >
+              ⭐ {currentRating}
+            </div>
+          )}
+
+          {currentPairKind?.isOrphan && (
+            <div
+              className={`sort-orphan-badge is-${currentPairKind.variant}`}
+              aria-label={`落單照片：${currentPairKind.label}`}
+            >
+              {currentPairKind.label}
+            </div>
+          )}
+
+          {discardWarning && (
+            <div className="sort-discard-warning" role="alert">
+              {discardWarning}
+            </div>
+          )}
+
+          <div className="sort-filename-pill">
+            <span>{currentPair?.stem}</span>
+            {currentPairKind && (
+              <span
+                className={`sort-filename-pair-tag ${
+                  currentPairKind.isOrphan ? `is-${currentPairKind.variant}` : ''
+                }`}
+              >
+                {currentPairKind.label}
+              </span>
+            )}
+          </div>
+
+          {showInfo && currentShootingInfo && (
+            <aside
+              className="sort-info-panel"
+              aria-label="拍攝資訊"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <div className="sort-info-header">
+                <strong>拍攝資訊</strong>
+                <button
+                  type="button"
+                  className="sort-info-close"
+                  onClick={() => setShowInfo(false)}
+                  aria-label="關閉拍攝資訊"
+                >
+                  ✕
+                </button>
+              </div>
+              <dl className="sort-info-list">
+                <div>
+                  <dt>快門</dt>
+                  <dd>{currentShootingInfo.shutterSpeed}</dd>
+                </div>
+                <div>
+                  <dt>光圈</dt>
+                  <dd>{currentShootingInfo.aperture}</dd>
+                </div>
+                <div>
+                  <dt>ISO</dt>
+                  <dd>{currentShootingInfo.iso}</dd>
+                </div>
+                <div>
+                  <dt>焦距</dt>
+                  <dd>{currentShootingInfo.focalLength}</dd>
+                </div>
+                <div>
+                  <dt>拍攝時間</dt>
+                  <dd>{currentShootingInfo.captureTime}</dd>
+                </div>
+                <div>
+                  <dt>解析度</dt>
+                  <dd>{currentShootingInfo.dimensions}</dd>
+                </div>
+                {currentShootingInfo.camera !== '—' && (
+                  <div>
+                    <dt>相機</dt>
+                    <dd>{currentShootingInfo.camera}</dd>
+                  </div>
+                )}
+              </dl>
+            </aside>
+          )}
+
+          <footer
+            ref={actionBarRef}
+            className={`sort-action-bar ${footerAwake ? 'is-awake' : ''}`}
+            onPointerDown={(event) => {
+              event.stopPropagation();
+              if (event.pointerType !== 'mouse') {
+                wakeFooter();
+              }
+            }}
+          >
             <button
               type="button"
               className="sort-btn sort-btn-undo"
