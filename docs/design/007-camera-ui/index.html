@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>設計參考總覽：相機播放畫面風格（任務 007）</title>
+  <style>
+    :root {
+      --bg: #090b0f;
+      --card: #12151c;
+      --border: rgba(255, 255, 255, 0.12);
+      --border-strong: rgba(255, 255, 255, 0.22);
+      --fg: #f3f5f9;
+      --fg-muted: #9aa3b2;
+      --accent: #ff921c;
+      --accent-soft: rgba(255, 146, 28, 0.16);
+      --star: #f6c945;
+      --mono: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', ui-monospace, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: radial-gradient(circle at 18% 0%, #161b27 0%, #090b0f 55%);
+      color: var(--fg);
+      font-family: var(--sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      padding: 28px 32px 52px;
+    }
+
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+    .container {
+      max-width: 1380px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 26px;
+    }
+
+    /* 頁首 */
+    .hero {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 20px;
+      flex-wrap: wrap;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .hero-tag {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid rgba(255, 146, 28, 0.45);
+      padding: 3px 9px;
+      border-radius: 4px;
+      margin-bottom: 8px;
+    }
+
+    .hero h1 {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+
+    .hero p {
+      color: var(--fg-muted);
+      font-size: 14px;
+      margin-top: 6px;
+      max-width: 760px;
+    }
+
+    .viewport-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 5px;
+      border-radius: 6px;
+    }
+
+    .vp-label {
+      font-size: 12px;
+      color: var(--fg-muted);
+      padding: 0 6px;
+    }
+
+    .vp-btn {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--fg-muted);
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      padding: 5px 10px;
+      cursor: pointer;
+    }
+
+    .vp-btn.active {
+      color: #090b0f;
+      background: var(--accent);
+      font-weight: 700;
+    }
+
+    /* 推薦理由卡片 */
+    .recommend-box {
+      background: linear-gradient(135deg, rgba(255, 146, 28, 0.12), rgba(18, 21, 28, 0.92));
+      border: 1px solid rgba(255, 146, 28, 0.45);
+      border-left: 4px solid var(--accent);
+      border-radius: 8px;
+      padding: 16px 20px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 16px;
+      align-items: center;
+    }
+
+    .rec-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #ffca8a;
+      margin-bottom: 4px;
+    }
+
+    .rec-desc {
+      font-size: 13.5px;
+      color: #dce1ea;
+    }
+
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .section-head h2 {
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .section-head span {
+      font-size: 12.5px;
+      color: var(--fg-muted);
+    }
+
+    /* 三欄並排卡片網格 */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .mockup-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 0.16s ease;
+    }
+
+    .mockup-card:hover {
+      border-color: var(--border-strong);
+    }
+
+    .mockup-card.recommended {
+      border-color: rgba(255, 146, 28, 0.65);
+      box-shadow: 0 0 0 1px rgba(255, 146, 28, 0.2);
+    }
+
+    /* 精準縮放的 iframe 縮小預覽框 */
+    .preview-frame-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      background: #000;
+      overflow: hidden;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .preview-frame-wrap iframe {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 1440px;
+      height: 900px;
+      border: 0;
+      transform-origin: 0 0;
+      pointer-events: none;
+    }
+
+    .preview-overlay-link {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+      padding: 10px;
+      background: linear-gradient(180deg, transparent 65%, rgba(0, 0, 0, 0.52) 100%);
+      text-decoration: none;
+      opacity: 0;
+      transition: opacity 0.16s ease;
+    }
+
+    .preview-frame-wrap:hover .preview-overlay-link {
+      opacity: 1;
+    }
+
+    .open-pill {
+      font-size: 12px;
+      font-weight: 700;
+      color: #090b0f;
+      background: var(--accent);
+      padding: 4px 10px;
+      border-radius: 4px;
+    }
+
+    .card-content {
+      padding: 14px 16px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+    }
+
+    .card-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 3px;
+      border: 1px solid var(--border-strong);
+      color: var(--fg-muted);
+    }
+
+    .badge.rec {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: #ffc582;
+    }
+
+    .card-desc {
+      font-size: 13px;
+      color: var(--fg-muted);
+      flex: 1;
+    }
+
+    /* 卡片內預覽狀態快速切換 */
+    .state-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .st-btn {
+      font-family: var(--sans);
+      font-size: 11px;
+      color: #cbd3df;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 3px;
+      padding: 3px 7px;
+      cursor: pointer;
+    }
+
+    .st-btn:hover, .st-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: #fff;
+    }
+
+    .card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .file-code {
+      font-size: 11.5px;
+      color: var(--fg-muted);
+    }
+
+    .btn-open {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .btn-open:hover { text-decoration: underline; }
+
+    .btn-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 15px;
+      border-radius: 5px;
+      background: var(--accent);
+      color: #090b0f;
+      font-size: 13px;
+      font-weight: 700;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .btn-cta:hover { filter: brightness(1.08); }
+
+    .footer-note {
+      border-top: 1px solid var(--border);
+      padding-top: 16px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12.5px;
+      color: var(--fg-muted);
+    }
+
+    @media (max-width: 1120px) {
+      body { padding: 20px 18px 40px; }
+      .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 760px) {
+      .cards-grid { grid-template-columns: 1fr; }
+      .recommend-box { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="hero">
+      <div>
+        <span class="hero-tag mono">TASK 007 · UI DESIGN MOCKUPS</span>
+        <h1>相機播放畫面風格設計參考</h1>
+        <p>
+          全純靜態 HTML（不需建置、不連網路、無相機品牌商標）。點進任何一張設計稿後，可直接按鍵盤
+          <code class="mono">D</code> 切換三種顯示模式，並用 <code class="mono">← ↑ → ↓ / Z</code> 體驗決定回饋動畫、相機星號保護與背景同步錯誤重試。
+        </p>
+      </div>
+
+      <div class="viewport-switch" aria-label="預覽比例切換">
+        <span class="vp-label">縮圖預覽尺寸：</span>
+        <button class="vp-btn active" data-vp="desktop">1440×900 桌機</button>
+        <button class="vp-btn" data-vp="ipad">1180×820 iPad</button>
+      </div>
+    </header>
+
+    <!-- 推薦理由 -->
+    <section class="recommend-box" aria-label="推薦方向說明">
+      <div>
+        <div class="rec-title">★ 建議首選：方向 B（現代相機觀景台）— 延伸頁（首頁／複查／完成）均以方向 B 繪製</div>
+        <div class="rec-desc">
+          一次整理 128GB 記憶卡常高達 1,500～2,000 張照片，且會在筆電鍵盤與 iPad 橫向觸控之間切換。方向 B 完整保留相機播放畫面的黑底、四角等寬資訊、橘色焦點框、記憶卡／電池式同步儀表與 DISP 三態切換；同時以半透明細線框確保疊在明亮照片上依舊清晰不刺眼，並提供平板好點、電腦好看的平衡字級與按鍵面積。
+        </div>
+      </div>
+      <a class="btn-cta" href="./b-sort.html">直接體驗方向 B →</a>
+    </section>
+
+    <!-- 區塊一：三種主分類畫面方向 -->
+    <section>
+      <div class="section-head">
+        <h2>一、主分類畫面：三種不同方向</h2>
+        <span>點卡片上的狀態按鈕可直接在縮圖中並排比較「資訊／詳細／無資訊／星號保護／背景錯誤」</span>
+      </div>
+
+      <div class="cards-grid">
+        <!-- 方向 A -->
+        <article class="mockup-card">
+          <div class="preview-frame-wrap">
+            <iframe id="frame-a" src="./a-sort.html?embed=1#info" title="方向 A 縮小預覽"></iframe>
+            <a class="preview-overlay-link" href="./a-sort.html"><span class="open-pill">開啟完整互動版 →</span></a>
+          </div>
+          <div class="card-content">
+            <div class="card-title-row">
+              <h3 class="card-title">方向 A：原生機背 LCD</h3>
+              <span class="badge mono">PURE OSD</span>
+            </div>
+            <p class="card-desc">
+              最接近數位相機螢幕的純黑、銳利直角與純白等寬 OSD。資訊極度精簡且直接疊於四角，詳細模式採用四通道（Y/R/G/B）分離直方圖與緊湊參數表。
+            </p>
+            <div class="state-tabs" data-target="frame-a" data-base="./a-sort.html?embed=1">
+              <button class="st-btn active" data-hash="#info">資訊</button>
+              <button class="st-btn" data-hash="#detail">詳細</button>
+              <button class="st-btn" data-hash="#clean">無資訊</button>
+              <button class="st-btn" data-hash="#guard">星號保護</button>
+              <button class="st-btn" data-hash="#error">背景錯誤</button>
+            </div>
+            <div class="card-foot">
+              <span class="file-code mono">a-sort.html</span>
+              <a class="btn-open" href="./a-sort.html">開啟設計稿 →</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- 方向 B（推薦） -->
+        <article class="mockup-card recommended">
+          <div class="preview-frame-wrap">
+            <iframe id="frame-b" src="./b-sort.html?embed=1#info" title="方向 B 縮小預覽"></iframe>
+            <a class="preview-overlay-link" href="./b-sort.html"><span class="open-pill">開啟完整互動版 →</span></a>
+          </div>
+          <div class="card-content">
+            <div class="card-title-row">
+              <h3 class="card-title">方向 B：現代相機觀景台</h3>
+              <span class="badge rec">★ 推薦首選</span>
+            </div>
+            <p class="card-desc">
+              相機風格結合現代可讀性：半透明深色細線框面板、低調取景框角標與清晰字級。左右邊緣輕量提示與底部按鍵列兼顧鍵盤疾速操作與 iPad 觸控。
+            </p>
+            <div class="state-tabs" data-target="frame-b" data-base="./b-sort.html?embed=1">
+              <button class="st-btn active" data-hash="#info">資訊</button>
+              <button class="st-btn" data-hash="#detail">詳細</button>
+              <button class="st-btn" data-hash="#clean">無資訊</button>
+              <button class="st-btn" data-hash="#guard">星號保護</button>
+              <button class="st-btn" data-hash="#error">背景錯誤</button>
+            </div>
+            <div class="card-foot">
+              <span class="file-code mono">b-sort.html</span>
+              <a class="btn-open" href="./b-sort.html">開啟設計稿 →</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- 方向 C -->
+        <article class="mockup-card">
+          <div class="preview-frame-wrap">
+            <iframe id="frame-c" src="./c-sort.html?embed=1#info" title="方向 C 縮小預覽"></iframe>
+            <a class="preview-overlay-link" href="./c-sort.html"><span class="open-pill">開啟完整互動版 →</span></a>
+          </div>
+          <div class="card-content">
+            <div class="card-title-row">
+              <h3 class="card-title">方向 C：觀景窗＋轉盤側欄</h3>
+              <span class="badge mono">EVF + WHEEL</span>
+            </div>
+            <p class="card-desc">
+              將照片觀景窗與右側機身操控欄分離，照片完全零文字遮擋；右側配備機頂單色 LCD、讀寫 LED 燈與可點擊／隨鍵盤閃動的四向控制轉盤。
+            </p>
+            <div class="state-tabs" data-target="frame-c" data-base="./c-sort.html?embed=1">
+              <button class="st-btn active" data-hash="#info">資訊</button>
+              <button class="st-btn" data-hash="#detail">詳細</button>
+              <button class="st-btn" data-hash="#clean">無資訊</button>
+              <button class="st-btn" data-hash="#guard">星號保護</button>
+              <button class="st-btn" data-hash="#error">背景錯誤</button>
+            </div>
+            <div class="card-foot">
+              <span class="file-code mono">c-sort.html</span>
+              <a class="btn-open" href="./c-sort.html">開啟設計稿 →</a>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 區塊二：延伸頁面（以方向 B 繪製） -->
+    <section>
+      <div class="section-head">
+        <h2>二、完整流程延伸頁面（以推薦的方向 B 繪製）</h2>
+        <span>涵蓋首頁選資料夾 → 分類完成總結 → 相機索引顯示待刪除複查</span>
+      </div>
+
+      <div class="cards-grid">
+        <!-- 首頁 -->
+        <article class="mockup-card">
+          <div class="preview-frame-wrap">
+            <iframe src="./home.html?embed=1" title="首頁縮小預覽"></iframe>
+            <a class="preview-overlay-link" href="./home.html"><span class="open-pill">開啟首頁設計稿 →</span></a>
+          </div>
+          <div class="card-content">
+            <div class="card-title-row">
+              <h3 class="card-title">首頁：匯入資料夾選擇</h3>
+              <span class="badge mono">FOLDER LIST</span>
+            </div>
+            <p class="card-desc">
+              借鏡相機資料夾／日期選擇選單：左側以橘框焦點條列出未分類與待複查資料夾（支援 ▲▼ 鍵切換），右側同步預覽剩餘張數與預計省下容量。
+            </p>
+            <div class="card-foot">
+              <span class="file-code mono">home.html</span>
+              <a class="btn-open" href="./home.html">開啟設計稿 →</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- 待刪除複查 -->
+        <article class="mockup-card">
+          <div class="preview-frame-wrap">
+            <iframe src="./review.html?embed=1" title="待刪除複查縮小預覽"></iframe>
+            <a class="preview-overlay-link" href="./review.html"><span class="open-pill">開啟複查設計稿 →</span></a>
+          </div>
+          <div class="card-content">
+            <div class="card-title-row">
+              <h3 class="card-title">待刪除複查：相機索引顯示</h3>
+              <span class="badge mono">INDEX VIEW</span>
+            </div>
+            <p class="card-desc">
+              以相機多格縮圖索引牆檢視「JPG＋RAW」與「只有 RAW」項目，橘框標記目前選取格並支援方向鍵瀏覽、即時單張救回與丟進垃圾桶雙重確認。
+            </p>
+            <div class="card-foot">
+              <span class="file-code mono">review.html</span>
+              <a class="btn-open" href="./review.html">開啟設計稿 →</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- 分類完成 -->
+        <article class="mockup-card">
+          <div class="preview-frame-wrap">
+            <iframe src="./complete.html?embed=1" title="分類完成縮小預覽"></iframe>
+            <a class="preview-overlay-link" href="./complete.html"><span class="open-pill">開啟完成頁設計稿 →</span></a>
+          </div>
+          <div class="card-content">
+            <div class="card-title-row">
+              <h3 class="card-title">分類完成摘要</h3>
+              <span class="badge mono">SUMMARY</span>
+            </div>
+            <p class="card-desc">
+              以四格等寬數據儀表與比例條呈現本批三種決定成果、預計釋放 GB 數、影片自動歸檔與星號統計，引導前往待刪除複查或返回首頁。
+            </p>
+            <div class="card-foot">
+              <span class="file-code mono">complete.html</span>
+              <a class="btn-open" href="./complete.html">開啟設計稿 →</a>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <footer class="footer-note mono">
+      <span>照片去留分類器 · docs/design/007-camera-ui/</span>
+      <span>示範照片僅存本機（已加入 .gitignore），未納入版本控制</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      let virtualW = 1440;
+      let virtualH = 900;
+
+      function rescaleIframes() {
+        document.querySelectorAll('.preview-frame-wrap').forEach((wrap) => {
+          const iframe = wrap.querySelector('iframe');
+          if (!iframe) return;
+          wrap.style.aspectRatio = `${virtualW} / ${virtualH}`;
+          iframe.style.width = `${virtualW}px`;
+          iframe.style.height = `${virtualH}px`;
+          const scale = wrap.clientWidth / virtualW;
+          iframe.style.transform = `scale(${scale})`;
+        });
+      }
+
+      document.querySelectorAll('.state-tabs').forEach((group) => {
+        const targetId = group.dataset.target;
+        const base = group.dataset.base;
+        group.querySelectorAll('.st-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            group.querySelectorAll('.st-btn').forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+            const frame = document.getElementById(targetId);
+            if (frame) frame.src = base + btn.dataset.hash;
+          });
+        });
+      });
+
+      document.querySelectorAll('[data-vp]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-vp]').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          if (btn.dataset.vp === 'ipad') {
+            virtualW = 1180;
+            virtualH = 820;
+          } else {
+            virtualW = 1440;
+            virtualH = 900;
+          }
+          rescaleIframes();
+        });
+      });
+
+      window.addEventListener('resize', rescaleIframes);
+      rescaleIframes();
+    })();
+  </script>
+</body>
+</html>

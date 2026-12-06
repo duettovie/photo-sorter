@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>放大檢視（按 F 看原圖）— 方向 A 照片去留分類器</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --fg: #ffffff;
+      --fg-sub: #c6cbd2;
+      --fg-dim: #8a9099;
+      --accent: #ff8c00;
+      --star: #ffd400;
+      --mono: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', ui-monospace, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+      --osd-stroke:
+        0 0 2px #000,
+        1px 1px 0 rgba(0, 0, 0, 0.96),
+        -1px -1px 0 rgba(0, 0, 0, 0.96),
+        1px -1px 0 rgba(0, 0, 0, 0.96),
+        -1px 1px 0 rgba(0, 0, 0, 0.96),
+        0 2px 6px rgba(0, 0, 0, 0.88);
+      --svg-shadow: drop-shadow(0 0 1.4px rgba(0, 0, 0, 0.98)) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.92));
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden; background: #000; color: var(--fg);
+      font-family: var(--mono); font-variant-numeric: tabular-nums; user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .ic { width: 18px; height: 18px; display: inline-block; vertical-align: middle; filter: var(--svg-shadow); }
+
+    .zoom-screen {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      background: #000;
+      overflow: hidden;
+      cursor: grab;
+    }
+    .zoom-screen.dragging { cursor: grabbing; }
+
+    /* 可平移縮放的大圖畫布 */
+    .canvas-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .zoom-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      transform-origin: center center;
+      will-change: transform;
+      pointer-events: none;
+      display: block;
+    }
+
+    /* 中央極細微對焦檢查十字（只在放大 > 1.2x 時浮現） */
+    .focus-cross {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 28px;
+      height: 28px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      opacity: 0.45;
+    }
+    .focus-cross::before,
+    .focus-cross::after {
+      content: '';
+      position: absolute;
+      background: var(--accent);
+      box-shadow: 0 0 2px #000;
+    }
+    .focus-cross::before { left: 13px; top: 0; width: 2px; height: 28px; }
+    .focus-cross::after { top: 13px; left: 0; width: 28px; height: 2px; }
+
+    /* 四角 OSD 疊加層 */
+    .osd-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background:
+        linear-gradient(180deg, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0) 14%),
+        linear-gradient(0deg, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0) 16%);
+    }
+
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+    }
+
+    .tl-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      text-shadow: var(--osd-stroke);
+    }
+
+    .tl-main {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 17px;
+      font-weight: 700;
+    }
+
+    .orig-badge {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border: 1.5px solid var(--accent);
+      color: var(--accent);
+      background: rgba(0, 0, 0, 0.72);
+    }
+
+    .tl-sub {
+      font-size: 12.5px;
+      color: var(--fg-sub);
+    }
+
+    /* 右上：相機倍率顯示 + 倍率快捷鍵 */
+    .tr-zoom {
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      text-shadow: var(--osd-stroke);
+    }
+
+    .mag-readout {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.04em;
+    }
+
+    .mag-btns {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .mag-btn {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: #d6dbe2;
+      background: rgba(0, 0, 0, 0.78);
+      border: 1px solid #595f68;
+      padding: 3px 8px;
+      cursor: pointer;
+    }
+    .mag-btn:hover { border-color: #fff; color: #fff; }
+    .mag-btn.active { border-color: var(--accent); background: var(--accent); color: #000; }
+
+    .exit-btn {
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 700;
+      color: #fff;
+      background: rgba(0, 0, 0, 0.78);
+      border: 1.5px solid #fff;
+      padding: 3px 10px;
+      text-decoration: none;
+      margin-left: 6px;
+    }
+    .exit-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* 底部區域：左下操作提示 ＋ 右下相機 3:2 位置小地圖 */
+    .bottom-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+    }
+
+    .bl-guide {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      text-shadow: var(--osd-stroke);
+    }
+
+    .bl-coords {
+      font-size: 13px;
+      color: var(--fg-sub);
+    }
+
+    .bl-keys {
+      font-family: var(--sans);
+      font-size: 12.5px;
+      color: var(--fg-sub);
+    }
+
+    /* ========== 相機放大檢視位置小地圖（精準 3:2 比例＋即時橘框） ========== */
+    .minimap-wrap {
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      align-items: flex-end;
+    }
+
+    .minimap-head {
+      font-size: 11px;
+      color: var(--fg-sub);
+      text-shadow: var(--osd-stroke);
+      display: flex;
+      gap: 10px;
+    }
+
+    .minimap {
+      position: relative;
+      width: 204px;
+      height: 136px;
+      aspect-ratio: 3 / 2;
+      background: #000;
+      border: 2px solid #d4d8df;
+      box-shadow: 0 0 0 2px #000, 0 8px 24px rgba(0, 0, 0, 0.85);
+      overflow: hidden;
+      cursor: crosshair;
+    }
+
+    .minimap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.72;
+      pointer-events: none;
+      display: block;
+    }
+
+    .minimap-rect {
+      position: absolute;
+      border: 2px solid var(--accent);
+      background: rgba(255, 140, 0, 0.16);
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.85);
+      pointer-events: none;
+    }
+
+    .zoom-screen.is-embed .embed-hide { display: none; }
+
+    @media (max-width: 1220px) {
+      .osd-layer { padding: 14px 16px; }
+      .mag-readout { font-size: 20px; }
+      .minimap { width: 174px; height: 116px; }
+    }
+  </style>
+</head>
+<body>
+  <svg style="display:none" aria-hidden="true">
+    <symbol id="ic-zoom" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="10.5" cy="10.5" r="7"/>
+      <path d="M16 16l5 5"/>
+      <path d="M7.5 10.5h6M10.5 7.5v6"/>
+    </symbol>
+  </svg>
+
+  <div class="zoom-screen" id="zoom-screen">
+    <div class="canvas-stage" id="canvas-stage">
+      <img id="zoom-img" class="zoom-img" src="./sample.jpg" alt="原圖放大檢視 DSC01234">
+      <div class="focus-cross" id="focus-cross"></div>
+    </div>
+
+    <div class="osd-layer">
+      <div class="top-bar">
+        <div class="tl-info">
+          <div class="tl-main">
+            <span>DSC01234.JPG</span>
+            <span class="orig-badge">ORIGINAL 1:1</span>
+          </div>
+          <div class="tl-sub">5472 × 3648 (3:2) · 1/250 · F2.8 · ISO125 · 9.0mm</div>
+        </div>
+
+        <div class="tr-zoom">
+          <div class="mag-readout">
+            <svg class="ic" style="width:22px;height:22px;"><use href="#ic-zoom"/></svg>
+            <span id="mag-val">×4.0</span>
+          </div>
+          <div class="mag-btns">
+            <button class="mag-btn" data-scale="1">×1.0</button>
+            <button class="mag-btn" data-scale="2">×2.0</button>
+            <button class="mag-btn active" data-scale="4">×4.0</button>
+            <button class="mag-btn" data-scale="6">×6.0</button>
+            <button class="mag-btn" data-scale="8">×8.0</button>
+            <a class="exit-btn embed-hide" href="./a1-sort.html">返回 [F/ESC]</a>
+            <a class="exit-btn embed-hide" href="./index.html">總覽</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="bottom-bar">
+        <div class="bl-guide">
+          <div class="bl-coords" id="coords-text">VIEW CENTER · X: 22%　Y: 59%</div>
+          <div class="bl-keys">滑鼠拖曳平移 · 滾輪／[+][-] 縮放 · 點擊小地圖跳轉對焦區 · [0] 重設 · [F/ESC] 離開</div>
+        </div>
+
+        <div class="minimap-wrap">
+          <div class="minimap-head">
+            <span>NAVIGATOR</span>
+            <span id="mini-mag" style="color:var(--accent); font-weight:700;">×4.0</span>
+          </div>
+          <div class="minimap" id="minimap" title="點擊或拖曳移動檢視位置">
+            <img src="./sample.jpg" alt="位置小地圖">
+            <div class="minimap-rect" id="minimap-rect"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const screen = document.getElementById('zoom-screen');
+      const img = document.getElementById('zoom-img');
+      const magVal = document.getElementById('mag-val');
+      const miniMag = document.getElementById('mini-mag');
+      const coordsText = document.getElementById('coords-text');
+      const minimap = document.getElementById('minimap');
+      const miniRect = document.getElementById('minimap-rect');
+      const focusCross = document.getElementById('focus-cross');
+
+      if (new URLSearchParams(location.search).get('embed') === '1') {
+        screen.classList.add('is-embed');
+      }
+
+      // 預設 ×4.0 並對準左下白鴨的頭部（方便一眼感受對焦檢查效果）
+      let scale = 4.0;
+      let focusX = 0.21; // 0..1 在照片上的水平中心
+      let focusY = 0.58; // 0..1 在照片上的垂直中心
+      let isDragging = false;
+      let isMiniDragging = false;
+      let dragStartX = 0, dragStartY = 0, startFocusX = 0, startFocusY = 0;
+
+      function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+      function getRenderedBaseSize() {
+        const vw = screen.clientWidth;
+        const vh = screen.clientHeight;
+        const imgAspect = 3 / 2;
+        if (vw / vh > imgAspect) {
+          return { w: vh * imgAspect, h: vh };
+        }
+        return { w: vw, h: vw / imgAspect };
+      }
+
+      function render() {
+        const base = getRenderedBaseSize();
+        const vw = screen.clientWidth;
+        const vh = screen.clientHeight;
+
+        const visibleFracW = Math.min(1, vw / (base.w * scale));
+        const visibleFracH = Math.min(1, vh / (base.h * scale));
+
+        const minX = visibleFracW / 2;
+        const maxX = 1 - visibleFracW / 2;
+        const minY = visibleFracH / 2;
+        const maxY = 1 - visibleFracH / 2;
+
+        focusX = visibleFracW >= 1 ? 0.5 : clamp(focusX, minX, maxX);
+        focusY = visibleFracH >= 1 ? 0.5 : clamp(focusY, minY, maxY);
+
+        const tx = (0.5 - focusX) * base.w * scale;
+        const ty = (0.5 - focusY) * base.h * scale;
+
+        img.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${scale.toFixed(2)})`;
+        focusCross.style.display = scale > 1.2 ? 'block' : 'none';
+
+        const label = `×${scale.toFixed(1)}`;
+        magVal.textContent = label;
+        miniMag.textContent = label;
+        coordsText.textContent = `VIEW CENTER · X: ${Math.round(focusX * 100)}%　Y: ${Math.round(focusY * 100)}%`;
+
+        // 更新小地圖橘框
+        const mw = minimap.clientWidth;
+        const mh = minimap.clientHeight;
+        const rw = Math.max(10, visibleFracW * mw);
+        const rh = Math.max(8, visibleFracH * mh);
+        const rx = clamp(focusX * mw - rw / 2, 0, mw - rw);
+        const ry = clamp(focusY * mh - rh / 2, 0, mh - rh);
+
+        miniRect.style.width = `${rw.toFixed(1)}px`;
+        miniRect.style.height = `${rh.toFixed(1)}px`;
+        miniRect.style.left = `${rx.toFixed(1)}px`;
+        miniRect.style.top = `${ry.toFixed(1)}px`;
+
+        document.querySelectorAll('[data-scale]').forEach((b) => {
+          b.classList.toggle('active', Math.abs(Number(b.dataset.scale) - scale) < 0.15);
+        });
+      }
+
+      // 主畫面拖曳平移
+      screen.addEventListener('mousedown', (e) => {
+        if (e.target.closest('.tr-zoom') || e.target.closest('.minimap')) return;
+        isDragging = true;
+        screen.classList.add('dragging');
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        startFocusX = focusX;
+        startFocusY = focusY;
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (isMiniDragging) {
+          updateFromMinimap(e);
+          return;
+        }
+        if (!isDragging) return;
+        const base = getRenderedBaseSize();
+        const dx = e.clientX - dragStartX;
+        const dy = e.clientY - dragStartY;
+        focusX = startFocusX - dx / (base.w * scale);
+        focusY = startFocusY - dy / (base.h * scale);
+        render();
+      });
+
+      window.addEventListener('mouseup', () => {
+        isDragging = false;
+        isMiniDragging = false;
+        screen.classList.remove('dragging');
+      });
+
+      // 滾輪縮放
+      screen.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+        scale = clamp(scale * factor, 1.0, 8.0);
+        render();
+      }, { passive: false });
+
+      // 小地圖點擊與拖曳定位
+      function updateFromMinimap(e) {
+        const rect = minimap.getBoundingClientRect();
+        focusX = clamp((e.clientX - rect.left) / rect.width, 0, 1);
+        focusY = clamp((e.clientY - rect.top) / rect.height, 0, 1);
+        render();
+      }
+
+      minimap.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        isMiniDragging = true;
+        updateFromMinimap(e);
+      });
+
+      // 倍率快捷鍵
+      document.querySelectorAll('[data-scale]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          scale = Number(btn.dataset.scale);
+          render();
+        });
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === '+' || e.key === '=') { scale = clamp(scale + 0.5, 1, 8); render(); }
+        else if (e.key === '-' || e.key === '_') { scale = clamp(scale - 0.5, 1, 8); render(); }
+        else if (e.key === '0') { scale = 1.0; focusX = 0.5; focusY = 0.5; render(); }
+        else if (e.key === 'ArrowLeft') { focusX -= 0.06; render(); }
+        else if (e.key === 'ArrowRight') { focusX += 0.06; render(); }
+        else if (e.key === 'ArrowUp') { focusY -= 0.06; render(); }
+        else if (e.key === 'ArrowDown') { focusY += 0.06; render(); }
+        else if (e.key === 'Escape' || e.key === 'f' || e.key === 'F') { location.href = './a1-sort.html'; }
+      });
+
+      window.addEventListener('resize', render);
+      render();
+    })();
+  </script>
+</body>
+</html>

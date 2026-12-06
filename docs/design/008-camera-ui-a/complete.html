@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>分類完成摘要（方向 A）— 照片去留分類器</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --fg: #ffffff;
+      --fg-sub: #c6cbd2;
+      --fg-dim: #7f8590;
+      --accent: #ff8c00;
+      --star: #ffd400;
+      --danger: #ff3b30;
+      --ok: #38d972;
+      --line: #383c44;
+      --mono: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', ui-monospace, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden; background: #000; color: var(--fg);
+      font-family: var(--mono); font-variant-numeric: tabular-nums; user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .ic { width: 18px; height: 18px; display: inline-block; vertical-align: middle; }
+
+    .screen {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: #000;
+      position: relative;
+    }
+
+    .top-corner {
+      position: absolute;
+      top: 16px;
+      left: 20px;
+      right: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+      color: var(--fg-sub);
+    }
+
+    .link-btn {
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border: 1.5px solid #595f6a;
+      background: #0b0d10;
+      color: #e4e8ee;
+      text-decoration: none;
+    }
+    .link-btn:hover { border-color: var(--accent); color: #fff; }
+
+    .summary-box {
+      width: min(860px, 100%);
+      border: 2px solid #8c919b;
+      background: #07080a;
+      box-shadow: 0 0 0 2px #000;
+    }
+
+    .box-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 13px 18px;
+      background: #14161a;
+      border-bottom: 2px solid var(--accent);
+    }
+
+    .head-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .ok-tag {
+      background: var(--ok);
+      color: #000;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 8px;
+    }
+
+    .head-title {
+      font-family: var(--sans);
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .box-body {
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .kpi-cell {
+      border: 1px solid var(--line);
+      background: #0b0d10;
+      padding: 12px 14px;
+    }
+
+    .kpi-cell.accent { border-color: var(--accent); background: #160e04; }
+
+    .kpi-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--sans);
+      font-size: 12px;
+      color: var(--fg-sub);
+      margin-bottom: 6px;
+    }
+
+    .kpi-num {
+      font-size: 26px;
+      font-weight: 700;
+      line-height: 1.1;
+    }
+
+    .kpi-sub {
+      font-size: 11px;
+      color: var(--fg-dim);
+      margin-top: 6px;
+    }
+
+    /* 比例條 */
+    .ratio-wrap { display: flex; flex-direction: column; gap: 6px; }
+    .ratio-bar { height: 10px; display: flex; border: 1px solid #353942; background: #111; }
+    .rb-jpg { width: 59.2%; background: #74b9ff; }
+    .rb-star { width: 9.9%; background: var(--star); }
+    .rb-del { width: 30.9%; background: #ff5b52; }
+    .ratio-legend { display: flex; justify-content: space-between; font-size: 12px; color: var(--fg-sub); }
+
+    /* 明細列 */
+    .detail-band {
+      display: grid;
+      grid-template-columns: 180px minmax(0, 1fr);
+      gap: 16px;
+      align-items: center;
+      border: 1px solid #2b2f37;
+      background: #050607;
+      padding: 12px;
+    }
+
+    .thumb-3x2 {
+      width: 180px;
+      height: 120px;
+      aspect-ratio: 3 / 2;
+      border: 1px solid #484d56;
+      overflow: hidden;
+      background: #000;
+    }
+    .thumb-3x2 img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 18px;
+      font-size: 12.5px;
+    }
+    .info-row {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px dotted #2a2e35;
+      padding-bottom: 4px;
+    }
+    .info-k { font-family: var(--sans); color: var(--fg-dim); }
+    .info-v { font-weight: 700; color: #fff; }
+
+    /* 相機選單式底部雙動作（← → 切換橘色反白，Enter 執行） */
+    .box-options {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-top: 1.5px solid #484c54;
+    }
+
+    .opt-link {
+      display: block;
+      text-align: center;
+      padding: 13px 16px;
+      font-family: var(--sans);
+      font-size: 14.5px;
+      font-weight: 700;
+      text-decoration: none;
+      color: #e4e8ee;
+      background: #101216;
+      border-right: 1px solid #353942;
+    }
+    .opt-link:last-child { border-right: none; }
+    .opt-link.active { background: var(--accent); color: #000; }
+
+    .box-hint {
+      padding: 7px 14px;
+      background: #050607;
+      border-top: 1px solid #24282f;
+      font-size: 11px;
+      color: var(--fg-dim);
+      text-align: center;
+    }
+
+    .screen.is-embed .embed-hide { display: none; }
+
+    @media (max-width: 1220px) {
+      .kpi-num { font-size: 22px; }
+      .box-body { padding: 16px 18px; gap: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <svg style="display:none" aria-hidden="true">
+    <symbol id="ic-star" viewBox="0 0 24 24"><polygon points="12,2.5 14.9,8.8 21.8,9.5 16.6,14.1 18.1,20.9 12,17.3 5.9,20.9 7.4,14.1 2.2,9.5 9.1,8.8" fill="currentColor"/></symbol>
+    <symbol id="ic-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10.5" width="14" height="10"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/><rect x="11" y="14" width="2" height="3.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="ic-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.5 6.5h17"/><path d="M9 6.5V4h6v2.5"/><path d="M6 6.5l1 14h10l1-14"/><path d="M10 10.5v6.5M14 10.5v6.5"/></symbol>
+    <symbol id="ic-card" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5.5 2.5h9.5l4 4v15h-13.5z"/><path d="M9 5.5v3.5M12 5.5v3.5M15 6.8v2.2"/></symbol>
+  </svg>
+
+  <div class="screen" id="screen">
+    <div class="top-corner">
+      <span>FOLDER 100 · 2026-06 台南 · 1900/1900</span>
+      <a class="link-btn embed-hide" href="./index.html">← 設計總覽</a>
+    </div>
+
+    <section class="summary-box" aria-label="分類完成摘要">
+      <header class="box-head">
+        <div class="head-left">
+          <span class="ok-tag">DONE</span>
+          <h1 class="head-title">本批照片分類完成</h1>
+        </div>
+        <div style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:var(--ok);">
+          <svg class="ic"><use href="#ic-card"/></svg> Drive 背景同步 100% 完成
+        </div>
+      </header>
+
+      <div class="box-body">
+        <div class="kpi-grid">
+          <div class="kpi-cell">
+            <div class="kpi-label">留 JPG</div>
+            <div class="kpi-num" style="color:#8cc8ff;">1,124</div>
+            <div class="kpi-sub">JPG/ · RAW→待刪</div>
+          </div>
+          <div class="kpi-cell">
+            <div class="kpi-label" style="color:var(--star);">
+              <svg class="ic" style="width:14px;height:14px;"><use href="#ic-lock"/></svg> ★ 都留
+            </div>
+            <div class="kpi-num" style="color:var(--star);">188</div>
+            <div class="kpi-sub">雙檔 + 兩處精選捷徑</div>
+          </div>
+          <div class="kpi-cell">
+            <div class="kpi-label" style="color:#ff8a80;">
+              <svg class="ic" style="width:14px;height:14px;"><use href="#ic-trash"/></svg> 都不留
+            </div>
+            <div class="kpi-num" style="color:#ff8a80;">588</div>
+            <div class="kpi-sub">JPG+RAW → 待刪除/</div>
+          </div>
+          <div class="kpi-cell accent">
+            <div class="kpi-label" style="color:var(--accent);">預計省下空間</div>
+            <div class="kpi-num" style="color:var(--accent);">24.8 GB</div>
+            <div class="kpi-sub">複查後移入垃圾桶</div>
+          </div>
+        </div>
+
+        <div class="ratio-wrap">
+          <div class="ratio-bar">
+            <div class="rb-jpg"></div>
+            <div class="rb-star"></div>
+            <div class="rb-del"></div>
+          </div>
+          <div class="ratio-legend">
+            <span>■ 留 JPG 59.2%</span>
+            <span style="color:var(--star);">■ ★ 都留 9.9%</span>
+            <span style="color:#ff8a80;">■ 都不留 30.9%</span>
+          </div>
+        </div>
+
+        <div class="detail-band">
+          <div class="thumb-3x2"><img src="./sample.jpg" alt="本批預覽"></div>
+          <div class="info-grid">
+            <div class="info-row"><span class="info-k">自動歸檔影片</span><span class="info-v">14 支 → 影片/</span></div>
+            <div class="info-row"><span class="info-k">相機星號照片</span><span class="info-v" style="color:var(--star)">★ 42 張</span></div>
+            <div class="info-row"><span class="info-k">待刪除總檔案</span><span class="info-v">1,712 個</span></div>
+            <div class="info-row"><span class="info-k">落單照片</span><span class="info-v">24 張（已處理）</span></div>
+            <div class="info-row"><span class="info-k">其他未識別檔</span><span class="info-v">3 個（保留原位）</span></div>
+            <div class="info-row"><span class="info-k">原始空資料夾</span><span class="info-v">複查後自動清理</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="box-options">
+        <a class="opt-link" id="opt-0" href="./home.html">返回首頁</a>
+        <a class="opt-link active" id="opt-1" href="./review.html">進入待刪除複查（24.8 GB）→</a>
+      </div>
+      <div class="box-hint">◀ ▶ 切換選項　　ENTER 確定執行</div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      if (new URLSearchParams(location.search).get('embed') === '1') {
+        document.getElementById('screen').classList.add('is-embed');
+      }
+      let sel = 1;
+      const o0 = document.getElementById('opt-0');
+      const o1 = document.getElementById('opt-1');
+      function render() {
+        o0.classList.toggle('active', sel === 0);
+        o1.classList.toggle('active', sel === 1);
+      }
+      o0.addEventListener('mouseenter', () => { sel = 0; render(); });
+      o1.addEventListener('mouseenter', () => { sel = 1; render(); });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); sel = 0; render(); }
+        else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); sel = 1; render(); }
+        else if (e.key === 'Enter') { e.preventDefault(); location.href = sel === 1 ? './review.html' : './home.html'; }
+      });
+    })();
+  </script>
+</body>
+</html>

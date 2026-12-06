@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>分類完成摘要（方向 B）— 照片去留分類器</title>
+  <style>
+    :root {
+      --bg: #08090c;
+      --surface: rgba(16, 18, 24, 0.88);
+      --border: rgba(255, 255, 255, 0.13);
+      --border-strong: rgba(255, 255, 255, 0.24);
+      --fg: #f4f6fa;
+      --fg-muted: #9aa2b1;
+      --accent: #ff921c;
+      --accent-soft: rgba(255, 146, 28, 0.16);
+      --star: #f6c945;
+      --danger: #ff4d4f;
+      --ok: #3cd070;
+      --mono: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', ui-monospace, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+      --radius: 6px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+    .complete-shell {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: radial-gradient(circle at 50% 25%, #161a26 0%, #08090c 68%);
+      position: relative;
+    }
+
+    .top-corner {
+      position: absolute;
+      top: 18px;
+      left: 24px;
+      right: 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--fg-muted);
+    }
+
+    .complete-card {
+      width: min(880px, 100%);
+      background: var(--surface);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+    }
+
+    .card-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 24px;
+      background: linear-gradient(90deg, rgba(255, 146, 28, 0.14), rgba(60, 208, 112, 0.08));
+      border-bottom: 1px solid var(--border);
+    }
+
+    .banner-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .check-emblem {
+      width: 44px;
+      height: 44px;
+      border-radius: 6px;
+      border: 1.5px solid var(--ok);
+      background: rgba(60, 208, 112, 0.14);
+      color: var(--ok);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      font-weight: 700;
+    }
+
+    .banner-title {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .banner-sub {
+      font-size: 13px;
+      color: var(--fg-muted);
+      margin-top: 3px;
+    }
+
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 4px;
+      border: 1px solid rgba(60, 208, 112, 0.45);
+      background: rgba(60, 208, 112, 0.12);
+      color: #a9f4c4;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .card-body {
+      padding: 22px 24px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* 四格核心統計儀表 */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .metric-box {
+      padding: 14px 16px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    .metric-box.accent {
+      border-color: rgba(255, 146, 28, 0.5);
+      background: rgba(255, 146, 28, 0.09);
+    }
+
+    .m-label {
+      font-size: 12px;
+      color: var(--fg-muted);
+      margin-bottom: 6px;
+    }
+
+    .m-val {
+      font-size: 26px;
+      font-weight: 700;
+      line-height: 1.1;
+    }
+
+    .m-sub {
+      font-size: 11.5px;
+      color: var(--fg-muted);
+      margin-top: 6px;
+    }
+
+    /* 比例條（視覺化分類分佈） */
+    .ratio-section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ratio-bar {
+      height: 10px;
+      border-radius: 99px;
+      overflow: hidden;
+      display: flex;
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .rb-jpg { background: #58a6ff; width: 59.2%; }
+    .rb-star { background: var(--star); width: 9.9%; }
+    .rb-del { background: #ff6b6b; width: 30.9%; }
+
+    .ratio-legend {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--fg-muted);
+    }
+
+    /* 補充整理明細 */
+    .details-row {
+      display: grid;
+      grid-template-columns: 174px minmax(0, 1fr);
+      gap: 16px;
+      padding: 14px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.3);
+      align-items: center;
+    }
+
+    .thumb-strip {
+      width: 174px;
+      height: 116px;
+      aspect-ratio: 3 / 2;
+      border-radius: 4px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #000;
+    }
+
+    .thumb-strip img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+    }
+
+    .detail-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 18px;
+      font-size: 12.5px;
+    }
+
+    .dl-item {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      padding-bottom: 5px;
+      gap: 8px;
+    }
+
+    .dl-item .k { color: var(--fg-muted); }
+    .dl-item .v { font-weight: 600; text-align: right; }
+
+    /* 底部操作按鈕 */
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 24px;
+      border-top: 1px solid var(--border);
+      background: rgba(9, 11, 15, 0.65);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--sans);
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 9px 16px;
+      border-radius: 5px;
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--fg);
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+
+    .btn.primary {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: #090a0d;
+      font-weight: 700;
+    }
+
+    .btn.primary:hover { filter: brightness(1.08); }
+
+    .complete-shell.is-embed .embed-hide { display: none; }
+
+    @media (max-width: 1220px) {
+      .m-val { font-size: 22px; }
+      .card-body { padding: 18px 20px; gap: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="complete-shell" id="shell">
+    <div class="top-corner mono">
+      <span>FOLDER 100 · 2026-12-03 台南</span>
+      <a class="btn embed-hide" style="padding:5px 10px; font-size:12px;" href="./index.html">← 設計總覽</a>
+    </div>
+
+    <section class="complete-card" aria-label="分類完成摘要">
+      <header class="card-banner">
+        <div class="banner-left">
+          <div class="check-emblem">✓</div>
+          <div>
+            <h1 class="banner-title">本批照片全數分類完成</h1>
+            <p class="banner-sub mono">2026-12-03 台南 · 1,900 / 1,900 張已歸位</p>
+          </div>
+        </div>
+        <div class="sync-pill mono">● Drive 背景同步 100% 完成</div>
+      </header>
+
+      <div class="card-body">
+        <div class="metrics-grid">
+          <div class="metric-box">
+            <div class="m-label">留 JPG</div>
+            <div class="m-val mono" style="color:#8cc4ff;">1,124</div>
+            <div class="m-sub mono">JPG → JPG/ · RAW → 待刪除/</div>
+          </div>
+
+          <div class="metric-box">
+            <div class="m-label">★ 都留（精選）</div>
+            <div class="m-val mono" style="color:var(--star);">188</div>
+            <div class="m-sub mono">已建雙精選捷徑 + 留 RAW</div>
+          </div>
+
+          <div class="metric-box">
+            <div class="m-label">都不留</div>
+            <div class="m-val mono" style="color:#ff9494;">588</div>
+            <div class="m-sub mono">JPG + RAW 已移至待刪除/</div>
+          </div>
+
+          <div class="metric-box accent">
+            <div class="m-label">預計釋放空間</div>
+            <div class="m-val mono" style="color:var(--accent);">24.8 GB</div>
+            <div class="m-sub mono">待刪除複查確認後移入垃圾桶</div>
+          </div>
+        </div>
+
+        <div class="ratio-section">
+          <div class="ratio-bar" aria-label="分類結果比例條">
+            <div class="rb-jpg" title="留 JPG 59.2%"></div>
+            <div class="rb-star" title="★ 都留 9.9%"></div>
+            <div class="rb-del" title="都不留 30.9%"></div>
+          </div>
+          <div class="ratio-legend mono">
+            <span>■ 留 JPG 59.2%</span>
+            <span style="color:var(--star);">■ ★ 都留 9.9%</span>
+            <span style="color:#ff9494;">■ 都不留 30.9%</span>
+          </div>
+        </div>
+
+        <div class="details-row">
+          <div class="thumb-strip">
+            <img src="./sample.jpg" alt="本批精選預覽">
+          </div>
+          <div class="detail-list">
+            <div class="dl-item"><span class="k">自動歸檔影片</span><span class="v mono">14 支 → 影片/</span></div>
+            <div class="dl-item"><span class="k">相機星號照片</span><span class="v mono" style="color:var(--star)">★ 42 張</span></div>
+            <div class="dl-item"><span class="k">待刪除總檔案數</span><span class="v mono">1,712 個（含單獨 RAW）</span></div>
+            <div class="dl-item"><span class="k">原始空資料夾</span><span class="v mono">待垃圾桶清理後自動移除</span></div>
+            <div class="dl-item"><span class="k">落單照片</span><span class="v mono">24 張（已一併完成）</span></div>
+            <div class="dl-item"><span class="k">未識別其他檔案</span><span class="v mono">3 個（保留原位）</span></div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="card-footer">
+        <a class="btn" href="./home.html">← 返回匯入資料夾首頁</a>
+        <div style="display:flex; gap:10px;">
+          <a class="btn" href="./b-sort.html">回到分類畫面</a>
+          <a class="btn primary" href="./review.html">前往待刪除複查（24.8 GB）→</a>
+        </div>
+      </footer>
+    </section>
+  </div>
+
+  <script>
+    if (new URLSearchParams(location.search).get('embed') === '1') {
+      document.getElementById('shell').classList.add('is-embed');
+    }
+  </script>
+</body>
+</html>

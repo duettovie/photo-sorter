@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>首頁：匯入資料夾選擇（方向 B）— 照片去留分類器</title>
+  <style>
+    :root {
+      --bg: #08090c;
+      --surface: rgba(16, 18, 24, 0.86);
+      --surface-hover: rgba(26, 29, 38, 0.92);
+      --border: rgba(255, 255, 255, 0.13);
+      --border-strong: rgba(255, 255, 255, 0.24);
+      --fg: #f4f6fa;
+      --fg-muted: #9aa2b1;
+      --accent: #ff921c;
+      --accent-soft: rgba(255, 146, 28, 0.16);
+      --star: #f6c945;
+      --danger: #ff4d4f;
+      --ok: #3cd070;
+      --mono: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', ui-monospace, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+      --radius: 6px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+    .app-shell {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: radial-gradient(circle at 20% 0%, #141822 0%, #08090c 60%);
+      padding: 18px 24px 14px;
+      gap: 14px;
+      overflow: hidden;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    /* 頂部相機選單列 */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 10px 16px;
+      flex-shrink: 0;
+    }
+
+    .brand-block {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .mode-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 4px;
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+    }
+
+    .root-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .root-label {
+      font-size: 11px;
+      color: var(--fg-muted);
+    }
+
+    .root-path {
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 10px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.03);
+      font-size: 12px;
+      color: var(--fg-muted);
+    }
+
+    .dot-ok {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 6px var(--ok);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 4px;
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--fg);
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.14s ease;
+    }
+
+    .btn:hover {
+      border-color: var(--accent);
+      background: rgba(255, 146, 28, 0.12);
+    }
+
+    .btn.primary {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: #090a0d;
+      font-weight: 700;
+    }
+
+    .btn.primary:hover { filter: brightness(1.08); }
+
+    /* 主內容雙欄：左側資料夾日期清單＋右側相機 3:2 預覽詳情窗 */
+    .main-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(360px, 0.92fr);
+      gap: 16px;
+    }
+
+    .list-column {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      padding: 14px 16px;
+      gap: 12px;
+    }
+
+    .list-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+
+    .tabs {
+      display: inline-flex;
+      gap: 6px;
+    }
+
+    .tab-btn {
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--fg-muted);
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: #fff;
+    }
+
+    .folder-list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-right: 4px;
+    }
+
+    .folder-row {
+      display: grid;
+      grid-template-columns: 84px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 14px;
+      padding: 11px 14px;
+      border-radius: 5px;
+      border: 1.5px solid rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.025);
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .folder-row:hover {
+      background: rgba(255, 255, 255, 0.055);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+
+    .folder-row.selected {
+      border-color: var(--accent);
+      background: rgba(255, 146, 28, 0.11);
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+
+    .folder-thumb {
+      width: 84px;
+      height: 56px;
+      aspect-ratio: 3 / 2;
+      border-radius: 4px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: #000;
+      position: relative;
+    }
+
+    .folder-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+      display: block;
+    }
+
+    .folder-no {
+      position: absolute;
+      left: 4px;
+      top: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 4px;
+      background: rgba(0, 0, 0, 0.78);
+      color: #fff;
+      border-radius: 2px;
+    }
+
+    .folder-body {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .folder-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .folder-name {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--fg);
+    }
+
+    .tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 3px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: var(--fg-muted);
+    }
+
+    .tag.pending {
+      border-color: rgba(255, 146, 28, 0.55);
+      color: #ffc582;
+      background: rgba(255, 146, 28, 0.12);
+    }
+
+    .tag.review {
+      border-color: rgba(255, 77, 79, 0.55);
+      color: #ff9c9c;
+      background: rgba(255, 77, 79, 0.12);
+    }
+
+    .tag.done {
+      border-color: rgba(60, 208, 112, 0.5);
+      color: #8eeab0;
+      background: rgba(60, 208, 112, 0.1);
+    }
+
+    .progress-track {
+      height: 5px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 99px;
+      overflow: hidden;
+      max-width: 340px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 99px;
+    }
+
+    .folder-sub {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--fg-muted);
+      flex-wrap: wrap;
+    }
+
+    .folder-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* 右側：選中資料夾的相機式摘要檢視框 */
+    .preview-column {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 14px 16px;
+      gap: 12px;
+      min-height: 0;
+    }
+
+    .preview-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+
+    .preview-title {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+    }
+
+    .preview-photo-frame {
+      flex: 1;
+      min-height: 0;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+      padding: 4px;
+    }
+
+    .preview-photo-frame img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+
+    .preview-stats {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .p-stat {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 4px;
+      padding: 8px 10px;
+    }
+
+    .p-stat .k { font-size: 11px; color: var(--fg-muted); }
+    .p-stat .v { font-size: 16px; font-weight: 700; margin-top: 2px; }
+
+    .preview-cta {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    /* 底部操作導引列 */
+    .bottom-guide {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      font-size: 12px;
+      color: var(--fg-muted);
+    }
+
+    .guide-keys {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .guide-keys kbd {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--fg);
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 3px;
+      padding: 1px 5px;
+      margin-right: 4px;
+    }
+
+    .app-shell.is-embed .embed-hide { display: none; }
+
+    @media (max-width: 1220px) {
+      .app-shell { padding: 14px 16px 12px; gap: 10px; }
+      .main-grid { grid-template-columns: minmax(0, 1.2fr) minmax(330px, 0.9fr); gap: 12px; }
+      .folder-row { padding: 10px 12px; gap: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell" id="shell">
+    <!-- 頂部導覽與根資料夾 -->
+    <header class="top-bar panel">
+      <div class="brand-block">
+        <span class="mode-badge mono">📁 FOLDER SELECT</span>
+        <div class="root-info">
+          <span class="root-label">目前 Google Drive 根資料夾</span>
+          <div class="root-path">
+            <span>我的雲端硬碟 / 相機</span>
+            <span class="tag mono">★全部精選 已連結</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <div class="status-chip mono">
+          <span class="dot-ok"></span>
+          <span>已連線 · 4 個匯入資料夾</span>
+        </div>
+        <button class="btn" id="rescan-btn">↻ 重新掃描</button>
+        <button class="btn" id="root-btn">更換根資料夾</button>
+        <a class="btn embed-hide" href="./index.html">← 設計總覽</a>
+      </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main class="main-grid">
+      <!-- 左側：匯入資料夾清單 -->
+      <section class="list-column panel" aria-label="匯入資料夾清單">
+        <div class="list-head">
+          <div class="tabs">
+            <button class="tab-btn active" data-tab="active">待處理 (3)</button>
+            <button class="tab-btn" data-tab="all">全部資料夾 (4)</button>
+          </div>
+          <span class="mono" style="font-size:12px; color:var(--fg-muted);">依日期由新到舊排序</span>
+        </div>
+
+        <div class="folder-list" id="folder-list">
+          <!-- 資料夾 1（選中橘框） -->
+          <article class="folder-row selected" data-idx="0" data-status="active">
+            <div class="folder-thumb">
+              <img src="./sample.jpg" alt="2026-12-03 台南縮圖">
+              <span class="folder-no mono">100</span>
+            </div>
+            <div class="folder-body">
+              <div class="folder-title-row">
+                <span class="folder-name">2026-12-03 台南</span>
+                <span class="tag pending mono">剩 1,778 張未分類</span>
+                <span class="tag review mono">待刪除 106 組</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width: 12%;"></div></div>
+              <div class="folder-sub mono">
+                <span>總計 1,900 張</span>
+                <span>★ 相機星號 42 張</span>
+                <span>影片 14 支</span>
+                <span>3 個其他檔案</span>
+              </div>
+            </div>
+            <div class="folder-actions">
+              <a class="btn primary" href="./b-sort.html">繼續分類 →</a>
+            </div>
+          </article>
+
+          <!-- 資料夾 2 -->
+          <article class="folder-row" data-idx="1" data-status="active">
+            <div class="folder-thumb">
+              <img src="./sample.jpg" style="filter: brightness(0.92) contrast(1.06);" alt="2026-11-28 陽明山縮圖">
+              <span class="folder-no mono">101</span>
+            </div>
+            <div class="folder-body">
+              <div class="folder-title-row">
+                <span class="folder-name">2026-11-28 陽明山</span>
+                <span class="tag pending mono">剩 340 張未分類</span>
+                <span class="tag review mono">待刪除 182 組</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width: 64%;"></div></div>
+              <div class="folder-sub mono">
+                <span>總計 940 張</span>
+                <span>★ 相機星號 19 張</span>
+                <span>預計可省 6.8 GB</span>
+              </div>
+            </div>
+            <div class="folder-actions">
+              <a class="btn" href="./b-sort.html">繼續分類</a>
+            </div>
+          </article>
+
+          <!-- 資料夾 3：已分完，等待待刪除複查 -->
+          <article class="folder-row" data-idx="2" data-status="active">
+            <div class="folder-thumb">
+              <img src="./sample.jpg" style="filter: saturate(0.85) brightness(0.86);" alt="2026-11-15 京都秋遊縮圖">
+              <span class="folder-no mono">102</span>
+            </div>
+            <div class="folder-body">
+              <div class="folder-title-row">
+                <span class="folder-name">2026-11-15 京都秋遊</span>
+                <span class="tag done">分類已完成</span>
+                <span class="tag review mono">待刪除 588 組 · 24.8 GB</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width: 100%; background: var(--ok);"></div></div>
+              <div class="folder-sub mono">
+                <span>總計 1,900 張</span>
+                <span>★ 精選 188 張</span>
+                <span>可前往複查並清進垃圾桶</span>
+              </div>
+            </div>
+            <div class="folder-actions">
+              <a class="btn" href="./review.html">複查待刪除</a>
+            </div>
+          </article>
+
+          <!-- 資料夾 4：全部完成（預設僅在「全部資料夾」顯示） -->
+          <article class="folder-row" data-idx="3" data-status="completed" style="display:none;">
+            <div class="folder-thumb">
+              <img src="./sample.jpg" style="filter: grayscale(0.35) brightness(0.8);" alt="2026-10-20 淡水夕陽縮圖">
+              <span class="folder-no mono">103</span>
+            </div>
+            <div class="folder-body">
+              <div class="folder-title-row">
+                <span class="folder-name">2026-10-20 淡水夕陽</span>
+                <span class="tag done">已歸檔並清空待刪除</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width: 100%; background: var(--ok);"></div></div>
+              <div class="folder-sub mono">
+                <span>留 JPG 412 張</span>
+                <span>★ 精選 54 張</span>
+                <span>已釋放 16.4 GB</span>
+              </div>
+            </div>
+            <div class="folder-actions">
+              <a class="btn" href="./complete.html">檢視摘要</a>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 右側：選取資料夾的即時摘要檢視 -->
+      <aside class="preview-column panel" aria-label="選取資料夾詳情">
+        <div class="preview-header">
+          <span class="preview-title mono" id="pv-no">FOLDER 100</span>
+          <span class="mono" style="font-size:12px; color:var(--fg-muted);" id="pv-name">2026-12-03 台南</span>
+        </div>
+
+        <div class="preview-photo-frame">
+          <img src="./sample.jpg" alt="資料夾代表照片">
+        </div>
+
+        <div class="preview-stats mono">
+          <div class="p-stat">
+            <div class="k">待分類照片</div>
+            <div class="v" style="color:var(--accent)" id="pv-remain">1,778 張</div>
+          </div>
+          <div class="p-stat">
+            <div class="k">待刪除佇列</div>
+            <div class="v" style="color:#ff9c9c" id="pv-del">106 組</div>
+          </div>
+          <div class="p-stat">
+            <div class="k">預計釋放空間</div>
+            <div class="v" id="pv-gb">3.9 GB</div>
+          </div>
+          <div class="p-stat">
+            <div class="k">相機星號標記</div>
+            <div class="v" style="color:var(--star)" id="pv-star">★ 42</div>
+          </div>
+        </div>
+
+        <div class="preview-cta">
+          <a class="btn primary" style="justify-content:center;" id="pv-sort-link" href="./b-sort.html">進入分類畫面</a>
+          <a class="btn" style="justify-content:center;" href="./review.html">複查待刪除</a>
+        </div>
+      </aside>
+    </main>
+
+    <!-- 底部相機導引列 -->
+    <footer class="bottom-guide panel">
+      <div class="guide-keys">
+        <span><kbd>▲</kbd><kbd>▼</kbd> 選擇匯入資料夾</span>
+        <span><kbd>ENTER</kbd> 進入分類 / 複查</span>
+        <span><kbd>R</kbd> 重新掃描 Drive</span>
+      </div>
+      <div class="mono" style="font-size:11.5px;">方向 B：現代相機觀景台 · 首頁設計稿</div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const folders = [
+        { no: 'FOLDER 100', name: '2026-12-03 台南', remain: '1,778 張', del: '106 組', gb: '3.9 GB', star: '★ 42', href: './b-sort.html' },
+        { no: 'FOLDER 101', name: '2026-11-28 陽明山', remain: '340 張', del: '182 組', gb: '6.8 GB', star: '★ 19', href: './b-sort.html' },
+        { no: 'FOLDER 102', name: '2026-11-15 京都秋遊', remain: '0 張（已分完）', del: '588 組', gb: '24.8 GB', star: '★ 188', href: './review.html' },
+        { no: 'FOLDER 103', name: '2026-10-20 淡水夕陽', remain: '0 張（已完成）', del: '0 組', gb: '已釋放 16.4 GB', star: '★ 54', href: './complete.html' }
+      ];
+
+      if (new URLSearchParams(location.search).get('embed') === '1') {
+        document.getElementById('shell').classList.add('is-embed');
+      }
+
+      let selectedIdx = 0;
+      const rows = Array.from(document.querySelectorAll('.folder-row'));
+
+      function selectFolder(idx) {
+        selectedIdx = idx;
+        rows.forEach((r, i) => r.classList.toggle('selected', i === idx));
+        const d = folders[idx];
+        document.getElementById('pv-no').textContent = d.no;
+        document.getElementById('pv-name').textContent = d.name;
+        document.getElementById('pv-remain').textContent = d.remain;
+        document.getElementById('pv-del').textContent = d.del;
+        document.getElementById('pv-gb').textContent = d.gb;
+        document.getElementById('pv-star').textContent = d.star;
+        document.getElementById('pv-sort-link').setAttribute('href', d.href);
+      }
+
+      rows.forEach((r, i) => {
+        r.addEventListener('click', () => selectFolder(i));
+      });
+
+      document.querySelectorAll('[data-tab]').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('[data-tab]').forEach((t) => t.classList.remove('active'));
+          tab.classList.add('active');
+          const showAll = tab.dataset.tab === 'all';
+          rows.forEach((r) => {
+            if (r.dataset.status === 'completed') {
+              r.style.display = showAll ? 'grid' : 'none';
+            }
+          });
+          if (!showAll && selectedIdx === 3) selectFolder(0);
+        });
+      });
+
+      document.getElementById('rescan-btn').addEventListener('click', function () {
+        const btn = this;
+        btn.textContent = '掃描中…';
+        setTimeout(() => { btn.textContent = '↻ 重新掃描'; }, 700);
+      });
+
+      document.addEventListener('keydown', (e) => {
+        const visibleIndices = rows
+          .map((r, i) => (r.style.display !== 'none' ? i : -1))
+          .filter((i) => i !== -1);
+        const pos = visibleIndices.indexOf(selectedIdx);
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          selectFolder(visibleIndices[(pos + 1) % visibleIndices.length]);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          selectFolder(visibleIndices[(pos - 1 + visibleIndices.length) % visibleIndices.length]);
+        } else if (e.key === 'Enter') {
+          location.href = folders[selectedIdx].href;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

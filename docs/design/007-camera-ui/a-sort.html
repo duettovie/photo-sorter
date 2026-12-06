@@ -1,0 +1,1424 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>方向 A：原生機背 LCD — 照片去留分類器</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --fg: #ffffff;
+      --fg-dim: #b8bcc4;
+      --accent: #ff8c00;
+      --accent-soft: rgba(255, 140, 0, 0.2);
+      --star: #ffd400;
+      --danger: #ff3b30;
+      --ok: #38d972;
+      --panel-bg: #111214;
+      --panel-border: #3a3d42;
+      --mono: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', ui-monospace, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+      --osd-shadow: 0 1px 0 #000, 0 -1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 2px 5px rgba(0, 0, 0, 0.95);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--mono);
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .screen {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      background: #000;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .viewport {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    /* 主照片舞台（資訊顯示 & 無資訊模式 — 以 3:2 橫式照片最大化鋪滿） */
+    .stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      transition: padding 0.12s ease;
+    }
+
+    .screen[data-mode="detail"] .stage {
+      display: none;
+    }
+
+    .photo-frame {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .photo-img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: block;
+      transition: transform 0.16s ease, opacity 0.16s ease;
+    }
+
+    .photo-img.anim-left {
+      transform: translateX(-36px);
+      opacity: 0.4;
+    }
+
+    .photo-img.anim-right {
+      transform: translateX(36px);
+      opacity: 0.4;
+    }
+
+    .photo-img.anim-up {
+      transform: translateY(-28px) scale(1.02);
+      opacity: 0.65;
+    }
+
+    /* 四角 OSD 疊加層（純相機風格，上下微暗保護漸層確保 3:2 滿版時亮部白字依然清晰） */
+    .osd-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      padding: 12px 16px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background:
+        linear-gradient(180deg, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0) 15%),
+        linear-gradient(0deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.28) 12%, rgba(0, 0, 0, 0) 22%);
+    }
+
+    .screen[data-mode="clean"] .osd-layer,
+    .screen[data-mode="detail"] .osd-layer {
+      display: none;
+    }
+
+    .osd-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+    }
+
+    .osd-tl {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      text-shadow: var(--osd-shadow);
+    }
+
+    .osd-counter-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .play-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1.5px solid #fff;
+      padding: 1px 6px;
+      font-size: 12px;
+      line-height: 1.2;
+      background: rgba(0, 0, 0, 0.7);
+    }
+
+    .folder-text {
+      font-family: var(--sans);
+      font-size: 13px;
+      color: var(--fg-dim);
+      font-weight: 500;
+    }
+
+    .mini-stats {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 12px;
+      color: #d6dae0;
+      margin-top: 2px;
+    }
+
+    .mini-stats .stat-star { color: var(--star); }
+    .mini-stats .stat-del { color: #ff867c; }
+    .mini-stats .stat-save { color: var(--accent); }
+
+    /* 右上：記憶卡（同步狀態）+ 電池格（待處理佇列）+ DISP */
+    .osd-tr {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      pointer-events: auto;
+      text-shadow: var(--osd-shadow);
+    }
+
+    .hw-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      background: rgba(0, 0, 0, 0.72);
+      border: 1px solid #444;
+      padding: 4px 8px;
+      cursor: pointer;
+    }
+
+    .hw-indicator:hover {
+      border-color: var(--accent);
+    }
+
+    .hw-indicator.is-syncing {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .hw-indicator.is-error {
+      border-color: var(--danger);
+      color: #ff6961;
+      background: rgba(65, 8, 8, 0.88);
+    }
+
+    .hw-svg {
+      width: 18px;
+      height: 18px;
+      display: block;
+      flex-shrink: 0;
+    }
+
+    .disp-btn {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #000;
+      background: var(--accent);
+      border: 1.5px solid var(--accent);
+      padding: 4px 9px;
+      cursor: pointer;
+    }
+
+    .disp-btn:hover {
+      filter: brightness(1.1);
+    }
+
+    /* 中段邊緣：相機方向鍵功能提示 */
+    .osd-mid {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    .edge-cue {
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      background: rgba(0, 0, 0, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      color: #fff;
+      padding: 8px 6px;
+      cursor: pointer;
+      font-family: var(--mono);
+      min-width: 56px;
+      opacity: 0.82;
+      transition: opacity 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+    }
+
+    .edge-cue:hover {
+      opacity: 1;
+      border-color: var(--accent);
+      background: rgba(255, 140, 0, 0.25);
+    }
+
+    .edge-cue.cue-del:hover {
+      border-color: var(--danger);
+      background: rgba(255, 59, 48, 0.22);
+    }
+
+    .edge-cue .arrow {
+      font-size: 16px;
+      line-height: 1;
+      color: var(--accent);
+    }
+
+    .edge-cue.cue-del .arrow {
+      color: #ff6961;
+    }
+
+    .edge-cue .label {
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .edge-cue .key {
+      font-size: 10px;
+      color: var(--fg-dim);
+    }
+
+    /* 底部區域：左下檔名/標籤/星等 + 右下操作列 + 最底一行拍攝參數 */
+    .osd-bottom {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .osd-bottom-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+    }
+
+    .osd-bl {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      text-shadow: var(--osd-shadow);
+    }
+
+    .file-name {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .kind-badge {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border: 1.5px solid #fff;
+      background: rgba(0, 0, 0, 0.85);
+      letter-spacing: 0.03em;
+    }
+
+    .kind-badge.is-jpg {
+      border-color: #7cc4ff;
+      color: #b7dfff;
+    }
+
+    .kind-badge.is-raw {
+      border-color: var(--accent);
+      color: #ffc57a;
+    }
+
+    .star-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--star);
+      background: rgba(0, 0, 0, 0.78);
+      border: 1px solid #6b5b00;
+      padding: 1px 7px;
+    }
+
+    .star-badge.is-none {
+      color: #6f747d;
+      border-color: #36393f;
+    }
+
+    .protect-lock {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      background: rgba(0, 0, 0, 0.85);
+      padding: 2px 6px;
+    }
+
+    .protect-lock.visible {
+      display: inline-flex;
+    }
+
+    /* 相機功能鍵列（下方右側） */
+    .cam-actions {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .cam-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 700;
+      color: #fff;
+      background: #0e0f11;
+      border: 1.5px solid #555961;
+      padding: 6px 11px;
+      cursor: pointer;
+    }
+
+    .cam-btn .k {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--fg-dim);
+    }
+
+    .cam-btn:hover {
+      border-color: var(--accent);
+      background: #1b150e;
+    }
+
+    .cam-btn.primary {
+      border-color: var(--accent);
+      background: rgba(255, 140, 0, 0.22);
+      color: #fff;
+    }
+
+    .cam-btn.primary .k {
+      color: var(--star);
+    }
+
+    .cam-btn.danger:hover {
+      border-color: var(--danger);
+      background: rgba(255, 59, 48, 0.22);
+    }
+
+    /* 最底一列：相機曝光參數列 */
+    .exif-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      border-top: 1px solid #2b2d31;
+      padding-top: 7px;
+      background: rgba(0, 0, 0, 0.82);
+      font-size: 14px;
+      letter-spacing: 0.04em;
+    }
+
+    .exif-values {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .exif-values .ev-val {
+      color: var(--accent);
+    }
+
+    .exif-right-hint {
+      font-size: 12px;
+      color: var(--fg-dim);
+      white-space: nowrap;
+    }
+
+    /* ========== 詳細資訊模式（D 鍵第 2 態） ========== */
+    .detail-view {
+      display: none;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      padding: 14px 18px 14px;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .screen[data-mode="detail"] .detail-view {
+      display: flex;
+    }
+
+    .detail-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1.5px solid #33363b;
+      padding-bottom: 8px;
+    }
+
+    .detail-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.44fr) minmax(348px, 0.78fr);
+      gap: 14px;
+    }
+
+    .detail-left {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 0;
+    }
+
+    .detail-photo-box {
+      flex: 1;
+      min-height: 0;
+      border: 1.5px solid #35383e;
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px;
+      position: relative;
+    }
+
+    .detail-photo-box img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+
+    .detail-photo-caption {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: var(--fg-dim);
+      border: 1px solid #2a2c30;
+      padding: 6px 10px;
+      background: #0b0c0d;
+    }
+
+    .detail-right {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .hist-panel {
+      border: 1.5px solid #3a3d42;
+      background: #070809;
+      padding: 10px 12px;
+    }
+
+    .hist-title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--fg-dim);
+      margin-bottom: 8px;
+    }
+
+    .hist-channels {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .hist-box {
+      border: 1px solid #2b2e33;
+      background: #000;
+      padding: 4px 6px 2px;
+    }
+
+    .hist-label {
+      font-size: 10px;
+      font-weight: 700;
+      margin-bottom: 2px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .hist-svg {
+      width: 100%;
+      height: 54px;
+      display: block;
+    }
+
+    .spec-table-box {
+      flex: 1;
+      min-height: 0;
+      border: 1.5px solid #3a3d42;
+      background: #08090a;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .spec-table-title {
+      font-size: 12px;
+      color: var(--accent);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      border-bottom: 1px solid #2d3035;
+      padding-bottom: 5px;
+      margin-bottom: 8px;
+    }
+
+    .spec-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 14px;
+      font-size: 12.5px;
+    }
+
+    .spec-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 1px dotted #272a2f;
+      padding-bottom: 4px;
+      gap: 8px;
+    }
+
+    .spec-k {
+      font-family: var(--sans);
+      color: #8f959f;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .spec-v {
+      font-weight: 700;
+      color: #fff;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .detail-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid #2b2d31;
+      padding-top: 8px;
+    }
+
+    /* 無資訊模式極淡返回提示 */
+    .clean-disp-hint {
+      display: none;
+      position: absolute;
+      top: 12px;
+      right: 16px;
+      z-index: 20;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.35);
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      padding: 4px 8px;
+      cursor: pointer;
+      transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .clean-disp-hint:hover {
+      color: #fff;
+      border-color: var(--accent);
+      background: rgba(0, 0, 0, 0.85);
+    }
+
+    .screen[data-mode="clean"] .clean-disp-hint {
+      display: block;
+    }
+
+    /* ========== 按下決定後的相機 OSD 回饋動畫 ========== */
+    .feedback-osd {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%) scale(0.92);
+      z-index: 40;
+      pointer-events: none;
+      opacity: 0;
+      background: rgba(0, 0, 0, 0.92);
+      border: 2px solid var(--accent);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 260px;
+      justify-content: center;
+      transition: opacity 0.14s ease, transform 0.14s ease;
+    }
+
+    .feedback-osd.show {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    .feedback-osd.tone-star {
+      border-color: var(--star);
+    }
+
+    .feedback-osd.tone-del {
+      border-color: var(--danger);
+    }
+
+    .feedback-icon {
+      font-size: 24px;
+      line-height: 1;
+    }
+
+    .feedback-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .feedback-main {
+      font-family: var(--sans);
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .feedback-sub {
+      font-size: 12px;
+      color: var(--fg-dim);
+    }
+
+    /* ========== 相機對話框（左滑星等保護提示 & 背景錯誤） ========== */
+    .cam-modal-backdrop {
+      display: none;
+      position: absolute;
+      inset: 0;
+      z-index: 50;
+      background: rgba(0, 0, 0, 0.56);
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .cam-modal-backdrop.open {
+      display: flex;
+    }
+
+    .cam-dialog {
+      width: min(470px, 100%);
+      background: #141517;
+      border: 2px solid var(--accent);
+      box-shadow: 0 0 0 2px #000;
+    }
+
+    .cam-dialog.is-error {
+      border-color: var(--danger);
+    }
+
+    .cam-dialog-head {
+      background: #222428;
+      border-bottom: 1px solid #3c3f46;
+      padding: 9px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .cam-dialog-head .head-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--accent);
+      font-family: var(--sans);
+    }
+
+    .cam-dialog.is-error .cam-dialog-head .head-title {
+      color: #ff6961;
+    }
+
+    .cam-dialog-body {
+      padding: 18px 18px 14px;
+      font-family: var(--sans);
+      font-size: 15px;
+      line-height: 1.55;
+      color: #fff;
+    }
+
+    .cam-dialog-code {
+      margin-top: 10px;
+      padding: 8px 10px;
+      background: #0a0b0c;
+      border: 1px solid #2e3136;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--fg-dim);
+    }
+
+    .cam-dialog-foot {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 12px 16px 14px;
+      border-top: 1px solid #292c31;
+      background: #101113;
+    }
+
+    .dlg-btn {
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 700;
+      padding: 7px 16px;
+      border: 1.5px solid #585c64;
+      background: #1b1d21;
+      color: #fff;
+      cursor: pointer;
+    }
+
+    .dlg-btn:hover {
+      border-color: #fff;
+    }
+
+    .dlg-btn.selected {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: #000;
+    }
+
+    .dlg-btn.selected-danger {
+      border-color: var(--danger);
+      background: var(--danger);
+      color: #fff;
+    }
+
+    /* ========== 設計稿檢視用模擬切換列（不屬於正式 App UI，獨立細條絕不遮擋 OSD） ========== */
+    .mockup-dock {
+      flex-shrink: 0;
+      height: 32px;
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: #101215;
+      border-bottom: 1px solid #2b2f36;
+      padding: 0 12px;
+      font-family: var(--sans);
+      font-size: 11px;
+    }
+
+    .screen.is-embed .mockup-dock,
+    .screen.dock-hidden .mockup-dock {
+      display: none;
+    }
+
+    .mockup-dock-label {
+      color: var(--accent);
+      font-weight: 700;
+      margin-right: 4px;
+    }
+
+    .dock-btn {
+      font-family: var(--sans);
+      font-size: 11px;
+      background: #0d0e10;
+      color: #d0d4dc;
+      border: 1px solid #3c4048;
+      padding: 3px 7px;
+      cursor: pointer;
+    }
+
+    .dock-btn:hover, .dock-btn.active {
+      border-color: var(--accent);
+      color: #fff;
+      background: #23180a;
+    }
+
+    .dock-link {
+      color: #9ba3b0;
+      text-decoration: none;
+      margin-left: 4px;
+      border-left: 1px solid #3c4048;
+      padding-left: 8px;
+    }
+
+    .dock-link:hover {
+      color: #fff;
+    }
+
+    @media (max-width: 1220px) {
+      .exif-strip { font-size: 13px; }
+      .exif-values { gap: 14px; }
+      .cam-btn { padding: 5px 9px; font-size: 12px; }
+      .detail-grid { grid-template-columns: minmax(0, 1.32fr) minmax(332px, 0.82fr); gap: 12px; }
+      .spec-grid { font-size: 12px; gap: 5px 10px; }
+      .hist-svg { height: 46px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="screen" id="screen" data-mode="info">
+    <!-- 設計稿檢視測試列（不屬於正式 UI） -->
+    <div class="mockup-dock" aria-label="設計稿狀態模擬列">
+      <span class="mockup-dock-label">A 原生機背</span>
+      <button class="dock-btn active" data-dock-mode="info">資訊</button>
+      <button class="dock-btn" data-dock-mode="detail">詳細</button>
+      <button class="dock-btn" data-dock-mode="clean">無資訊</button>
+      <button class="dock-btn" id="dock-kind">切換格式</button>
+      <button class="dock-btn" id="dock-guard">左滑星號保護</button>
+      <button class="dock-btn" id="dock-error">背景錯誤</button>
+      <button class="dock-btn" id="dock-hide" title="隱藏此模擬列看純淨全螢幕">隱藏模擬列</button>
+      <a class="dock-link" href="./index.html">← 總覽</a>
+    </div>
+
+    <div class="viewport">
+    <!-- 主照片舞台 -->
+    <main class="stage">
+      <div class="photo-frame">
+        <img id="main-photo" class="photo-img" src="./sample.jpg" alt="示範照片 DSC01234">
+      </div>
+    </main>
+
+    <!-- 四角 OSD（模式 1：資訊顯示） -->
+    <div class="osd-layer">
+      <div class="osd-top">
+        <div class="osd-tl">
+          <div class="osd-counter-row">
+            <span class="play-badge">▶</span>
+            <span id="osd-counter">100-0123/1900</span>
+            <span class="folder-text">2026-12-03 台南</span>
+          </div>
+          <div class="mini-stats">
+            <span>留JPG <strong id="cnt-jpg">84</strong></span>
+            <span class="stat-star">★都留 <strong id="cnt-star">16</strong></span>
+            <span class="stat-del">不留 <strong id="cnt-del">22</strong></span>
+            <span class="stat-save">省 <strong id="cnt-save">1.42 GB</strong></span>
+          </div>
+        </div>
+
+        <div class="osd-tr">
+          <!-- 記憶卡圖示：背景同步狀態 -->
+          <div class="hw-indicator" id="sync-card" title="背景同步狀態（點擊模擬錯誤）">
+            <svg class="hw-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M6 3h9l4 4v14H6V3z"/>
+              <path d="M9 6v3M12 6v3M15 7v2"/>
+            </svg>
+            <span id="sync-label">已同步</span>
+          </div>
+
+          <!-- 電池格圖示：待處理動作數 -->
+          <div class="hw-indicator" id="queue-batt" title="背景佇列待處理動作數">
+            <svg class="hw-svg" viewBox="0 0 28 18" fill="none" stroke="currentColor" stroke-width="1.6">
+              <rect x="1.5" y="2.5" width="21" height="13" rx="1"/>
+              <path d="M23.5 6.5h2.5v5h-2.5"/>
+              <rect id="batt-b1" x="4" y="5" width="3.5" height="8" fill="currentColor" stroke="none"/>
+              <rect id="batt-b2" x="9.5" y="5" width="3.5" height="8" fill="currentColor" stroke="none"/>
+              <rect id="batt-b3" x="15" y="5" width="3.5" height="8" fill="currentColor" stroke="none"/>
+            </svg>
+            <span id="queue-label">待辦 0</span>
+          </div>
+
+          <button class="disp-btn" id="disp-btn-1" title="按 D 切換顯示模式">DISP [D]</button>
+        </div>
+      </div>
+
+      <!-- 畫面左右邊緣的相機操作提示 -->
+      <div class="osd-mid">
+        <button class="edge-cue cue-del" data-action="discard" title="都不留（←）">
+          <span class="arrow">◀</span>
+          <span class="label">都不留</span>
+          <span class="key">←</span>
+        </button>
+        <button class="edge-cue" data-action="keep-jpg" title="留 JPG（→）">
+          <span class="arrow">▶</span>
+          <span class="label">留 JPG</span>
+          <span class="key">→</span>
+        </button>
+      </div>
+
+      <div class="osd-bottom">
+        <div class="osd-bottom-meta">
+          <div class="osd-bl">
+            <span class="file-name" id="file-name">DSC01234</span>
+            <span class="kind-badge" id="kind-badge">JPG＋RAW</span>
+            <span class="star-badge" id="star-badge">★1</span>
+            <span class="protect-lock" id="protect-lock">🔒 已標記精選</span>
+          </div>
+
+          <div class="cam-actions">
+            <button class="cam-btn danger" data-action="discard"><span class="k">◀</span> 都不留</button>
+            <button class="cam-btn primary" data-action="keep-both"><span class="k">▲</span> ★ 都留</button>
+            <button class="cam-btn" data-action="keep-jpg"><span class="k">▶</span> 留 JPG</button>
+            <button class="cam-btn" data-action="undo"><span class="k">▼/Z</span> 復原</button>
+          </div>
+        </div>
+
+        <div class="exif-strip">
+          <div class="exif-values">
+            <span>1/250</span>
+            <span>F2.8</span>
+            <span>ISO125</span>
+            <span class="ev-val">±0.0</span>
+            <span>9.0mm</span>
+            <span>2026-06-19 18:29</span>
+          </div>
+          <div class="exif-right-hint">F 原圖放大　D 切換顯示</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 模式 2：詳細資訊（左側縮圖＋右側直方圖與完整參數表） -->
+    <section class="detail-view" aria-label="詳細資訊模式">
+      <div class="detail-header">
+        <div class="osd-counter-row">
+          <span class="play-badge">DISP 2/3</span>
+          <span id="detail-counter">100-0123/1900</span>
+          <span class="folder-text">2026-12-03 台南 / DSC01234</span>
+        </div>
+        <div class="osd-tr">
+          <span class="kind-badge" id="detail-kind">JPG＋RAW</span>
+          <span class="star-badge" id="detail-star">★1</span>
+          <button class="disp-btn" id="disp-btn-2">DISP [D]</button>
+        </div>
+      </div>
+
+      <div class="detail-grid">
+        <div class="detail-left">
+          <div class="detail-photo-box">
+            <img src="./sample.jpg" alt="詳細模式縮圖預覽">
+          </div>
+          <div class="detail-photo-caption">
+            <span>JPG: 6.4 MB　|　ARW: 21.8 MB</span>
+            <span>尺寸: 5472 × 3648 (3:2 · 20MP)</span>
+          </div>
+        </div>
+
+        <div class="detail-right">
+          <!-- 亮度 + RGB 四直方圖 -->
+          <div class="hist-panel">
+            <div class="hist-title-row">
+              <span>HISTOGRAM（亮度 / R / G / B）</span>
+              <span>高光溢位: 0.2%</span>
+            </div>
+            <div class="hist-channels">
+              <div class="hist-box">
+                <div class="hist-label"><span>Y 亮度</span><span>MID 54%</span></div>
+                <svg class="hist-svg" viewBox="0 0 200 60" preserveAspectRatio="none">
+                  <line x1="50" y1="0" x2="50" y2="60" stroke="#222" stroke-dasharray="2 2"/>
+                  <line x1="100" y1="0" x2="100" y2="60" stroke="#222" stroke-dasharray="2 2"/>
+                  <line x1="150" y1="0" x2="150" y2="60" stroke="#222" stroke-dasharray="2 2"/>
+                  <path d="M0 60 L6 58 L14 54 L24 44 L36 32 L50 28 L66 20 L84 12 L102 10 L118 16 L134 22 L152 14 L168 24 L182 40 L194 52 L200 60 Z" fill="rgba(255,255,255,0.85)"/>
+                </svg>
+              </div>
+              <div class="hist-box">
+                <div class="hist-label" style="color:#ff6b6b"><span>R 紅</span><span>PK 142</span></div>
+                <svg class="hist-svg" viewBox="0 0 200 60" preserveAspectRatio="none">
+                  <line x1="50" y1="0" x2="50" y2="60" stroke="#222" stroke-dasharray="2 2"/>
+                  <line x1="100" y1="0" x2="100" y2="60" stroke="#222" stroke-dasharray="2 2"/>
+                  <line x1="150" y1="0" x2="150" y2="60" stroke="#222" stroke-dasharray="2 2"/>
+                  <path d="M0 60 L10 58 L22 50 L38 38 L58 30 L78 24 L98 16 L120 12 L140 10 L158 18 L174 32 L188 48 L200 60 Z" fill="rgba(255,82,82,0.8)"/>
+                </svg>
+              </div>
+              <div class="hist-box">
+                <div class="hist-label" style="color:#4cd964"><span>G 綠</span><span>PK 128</span></div>
+                <svg class="hist-svg" viewBox="0 0 200 60" preserveAspectRatio="none">
+                  <line x1="50" y1="0" x2="50" y2="60" stroke="#222" stroke-dasharray="2 2"/>
+                  <line x1="100" y1="0" x2="100" y2="60" stroke="#222" stroke-dasharray="2 2"/>
+                  <line x1="150" y1="0" x2="150" y2="60" stroke="#222" stroke-dasharray="2 2"/>
+                  <path d="M0 60 L8 56 L20 48 L36 34 L54 26 L74 18 L94 14 L112 18 L130 24 L148 16 L166 28 L184 44 L200 60 Z" fill="rgba(76,217,100,0.8)"/>
+                </svg>
+              </div>
+              <div class="hist-box">
+                <div class="hist-label" style="color:#5ac8fa"><span>B 藍</span><span>PK 106</span></div>
+                <svg class="hist-svg" viewBox="0 0 200 60" preserveAspectRatio="none">
+                  <line x1="50" y1="0" x2="50" y2="60" stroke="#222" stroke-dasharray="2 2"/>
+                  <line x1="100" y1="0" x2="100" y2="60" stroke="#222" stroke-dasharray="2 2"/>
+                  <line x1="150" y1="0" x2="150" y2="60" stroke="#222" stroke-dasharray="2 2"/>
+                  <path d="M0 60 L6 52 L18 38 L34 26 L52 20 L72 24 L92 22 L114 28 L136 34 L156 26 L176 42 L192 54 L200 60 Z" fill="rgba(90,200,250,0.82)"/>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- 完整拍攝參數表 -->
+          <div class="spec-table-box">
+            <div>
+              <div class="spec-table-title">SHOOTING DATA / 拍攝資訊</div>
+              <div class="spec-grid">
+                <div class="spec-row"><span class="spec-k">快門速度</span><span class="spec-v">1/250 s</span></div>
+                <div class="spec-row"><span class="spec-k">光圈</span><span class="spec-v">F2.8</span></div>
+                <div class="spec-row"><span class="spec-k">感光度</span><span class="spec-v">ISO 125</span></div>
+                <div class="spec-row"><span class="spec-k">曝光補償</span><span class="spec-v" style="color:var(--accent)">±0.0 EV</span></div>
+                <div class="spec-row"><span class="spec-k">焦距</span><span class="spec-v">9.0mm</span></div>
+                <div class="spec-row"><span class="spec-k">曝光模式</span><span class="spec-v">光圈優先 (A)</span></div>
+                <div class="spec-row"><span class="spec-k">測光模式</span><span class="spec-v">多重測光</span></div>
+                <div class="spec-row"><span class="spec-k">白平衡</span><span class="spec-v">自動 (AWB)</span></div>
+                <div class="spec-row"><span class="spec-k">拍攝時間</span><span class="spec-v">2026-06-19 18:29</span></div>
+                <div class="spec-row"><span class="spec-k">閃光燈</span><span class="spec-v">未閃光</span></div>
+                <div class="spec-row"><span class="spec-k">機身（EXIF）</span><span class="spec-v">DSC-RX100M7</span></div>
+                <div class="spec-row"><span class="spec-k">相機評等</span><span class="spec-v" style="color:var(--star)">★1</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="detail-footer">
+        <div style="font-size:12px; color:var(--fg-dim);">◀ 都不留　▲ ★都留　▶ 留 JPG　▼/Z 復原　F 原圖放大</div>
+        <div class="cam-actions">
+          <button class="cam-btn danger" data-action="discard"><span class="k">◀</span> 都不留</button>
+          <button class="cam-btn primary" data-action="keep-both"><span class="k">▲</span> ★ 都留</button>
+          <button class="cam-btn" data-action="keep-jpg"><span class="k">▶</span> 留 JPG</button>
+          <button class="cam-btn" data-action="undo"><span class="k">Z</span> 復原</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 模式 3（無資訊）的極淡返回按鈕 -->
+    <button class="clean-disp-hint" id="disp-btn-3">DISP [D]</button>
+
+    <!-- 決定操作後的相機回饋 OSD -->
+    <div class="feedback-osd" id="feedback-osd" role="status" aria-live="polite">
+      <div class="feedback-icon" id="fb-icon">★</div>
+      <div class="feedback-text">
+        <div class="feedback-main" id="fb-main">★ 都留（已保護）</div>
+        <div class="feedback-sub" id="fb-sub">JPG → JPG/ + 精選捷徑　RAW → RAW/</div>
+      </div>
+    </div>
+
+    <!-- 左滑星號保護確認框 -->
+    <div class="cam-modal-backdrop" id="guard-modal" role="dialog" aria-modal="true" aria-label="相機星號保護確認">
+      <div class="cam-dialog">
+        <div class="cam-dialog-head">
+          <span class="head-title">▲ 警告：相機評等保護</span>
+          <span style="color:var(--star)">★1</span>
+        </div>
+        <div class="cam-dialog-body">
+          這張在相機上打過 <strong>1 星</strong>，再按一次確認刪除。
+          <div class="cam-dialog-code">DSC01234（JPG＋RAW · 28.2 MB）→ 待刪除/</div>
+        </div>
+        <div class="cam-dialog-foot">
+          <button class="dlg-btn" id="guard-cancel">取消 [Esc]</button>
+          <button class="dlg-btn selected" id="guard-confirm">確認刪除 [◀]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 背景同步錯誤提示框 -->
+    <div class="cam-modal-backdrop" id="error-modal" role="dialog" aria-modal="true" aria-label="背景同步錯誤">
+      <div class="cam-dialog is-error">
+        <div class="cam-dialog-head">
+          <span class="head-title">✕ 同步錯誤：Drive 搬檔失敗</span>
+          <span style="color:#ff6961">ERR-429</span>
+        </div>
+        <div class="cam-dialog-body">
+          有 <strong>2 項</strong> 背景搬檔動作重試後仍失敗（網路連線中斷或 Drive 暫時忙碌）。檔案尚未遺失，請檢查連線後重試。
+          <div class="cam-dialog-code">
+            • DSC01231.ARW → 待刪除/（逾時）<br>
+            • DSC01232.JPG → ★精選/ 捷徑（429 限流）
+          </div>
+        </div>
+        <div class="cam-dialog-foot">
+          <button class="dlg-btn" id="error-dismiss">稍後處理</button>
+          <button class="dlg-btn selected" id="error-retry">立即重試同步</button>
+        </div>
+      </div>
+    </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const modes = ['info', 'detail', 'clean'];
+      const kinds = [
+        { label: 'JPG＋RAW', cls: '' },
+        { label: '只有 JPG', cls: 'is-jpg' },
+        { label: '只有 RAW', cls: 'is-raw' }
+      ];
+
+      let modeIdx = 0;
+      let kindIdx = 0;
+      let photoNo = 123;
+      let hasStar = true;
+      let guardArmed = false;
+      let hasError = false;
+      let pendingQueue = 0;
+      let cntJpg = 84, cntStar = 16, cntDel = 22, saveGb = 1.42;
+      let fbTimer = null;
+
+      const screen = document.getElementById('screen');
+      const mainPhoto = document.getElementById('main-photo');
+      const feedbackEl = document.getElementById('feedback-osd');
+      const guardModal = document.getElementById('guard-modal');
+      const errorModal = document.getElementById('error-modal');
+      const syncCard = document.getElementById('sync-card');
+      const syncLabel = document.getElementById('sync-label');
+      const queueLabel = document.getElementById('queue-label');
+      const protectLock = document.getElementById('protect-lock');
+
+      if (new URLSearchParams(location.search).get('embed') === '1') {
+        screen.classList.add('is-embed');
+      }
+
+      function setMode(name) {
+        const idx = modes.indexOf(name);
+        if (idx === -1) return;
+        modeIdx = idx;
+        screen.dataset.mode = name;
+        document.querySelectorAll('[data-dock-mode]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.dockMode === name);
+        });
+      }
+
+      function cycleMode() {
+        setMode(modes[(modeIdx + 1) % modes.length]);
+      }
+
+      function updateCounters() {
+        const padded = String(photoNo).padStart(4, '0');
+        document.getElementById('osd-counter').textContent = `100-${padded}/1900`;
+        document.getElementById('detail-counter').textContent = `100-${padded}/1900`;
+        document.getElementById('file-name').textContent = `DSC0${padded}`;
+        document.getElementById('cnt-jpg').textContent = String(cntJpg);
+        document.getElementById('cnt-star').textContent = String(cntStar);
+        document.getElementById('cnt-del').textContent = String(cntDel);
+        document.getElementById('cnt-save').textContent = `${saveGb.toFixed(2)} GB`;
+      }
+
+      function updateSyncUi() {
+        syncCard.classList.remove('is-syncing', 'is-error');
+        if (hasError) {
+          syncCard.classList.add('is-error');
+          syncLabel.textContent = '同步錯誤';
+          queueLabel.textContent = '失敗 2';
+        } else if (pendingQueue > 0) {
+          syncCard.classList.add('is-syncing');
+          syncLabel.textContent = '搬檔中…';
+          queueLabel.textContent = `待辦 ${pendingQueue}`;
+        } else {
+          syncLabel.textContent = '已同步';
+          queueLabel.textContent = '待辦 0';
+        }
+        document.getElementById('batt-b3').style.opacity = pendingQueue >= 2 || hasError ? '0.2' : '1';
+        document.getElementById('batt-b2').style.opacity = pendingQueue >= 4 || hasError ? '0.2' : '1';
+      }
+
+      function enqueueMockMove() {
+        pendingQueue += 1;
+        updateSyncUi();
+        setTimeout(() => {
+          pendingQueue = Math.max(0, pendingQueue - 1);
+          updateSyncUi();
+        }, 1200);
+      }
+
+      function showFeedback(icon, main, sub, tone) {
+        feedbackEl.className = 'feedback-osd show' + (tone ? ' ' + tone : '');
+        document.getElementById('fb-icon').textContent = icon;
+        document.getElementById('fb-main').textContent = main;
+        document.getElementById('fb-sub').textContent = sub;
+        clearTimeout(fbTimer);
+        fbTimer = setTimeout(() => {
+          feedbackEl.classList.remove('show');
+        }, 1150);
+      }
+
+      function triggerPhotoAnim(cls) {
+        mainPhoto.classList.remove('anim-left', 'anim-right', 'anim-up');
+        void mainPhoto.offsetWidth;
+        mainPhoto.classList.add(cls);
+        setTimeout(() => mainPhoto.classList.remove(cls), 180);
+      }
+
+      function executeAction(action) {
+        if (errorModal.classList.contains('open')) return;
+
+        if (action === 'discard') {
+          if (hasStar && !guardArmed) {
+            guardArmed = true;
+            guardModal.classList.add('open');
+            return;
+          }
+          guardArmed = false;
+          guardModal.classList.remove('open');
+          cntDel += 1;
+          saveGb += 0.03;
+          photoNo += 1;
+          protectLock.classList.remove('visible');
+          updateCounters();
+          enqueueMockMove();
+          triggerPhotoAnim('anim-left');
+          showFeedback('✕', '已移至待刪除', 'JPG + RAW → 待刪除/', 'tone-del');
+        } else if (action === 'keep-both') {
+          guardArmed = false;
+          guardModal.classList.remove('open');
+          cntStar += 1;
+          photoNo += 1;
+          protectLock.classList.add('visible');
+          updateCounters();
+          enqueueMockMove();
+          triggerPhotoAnim('anim-up');
+          showFeedback('🔒★', '★ 都留（已加入精選）', 'JPG → JPG/ + 精選捷徑　RAW → RAW/', 'tone-star');
+        } else if (action === 'keep-jpg') {
+          guardArmed = false;
+          guardModal.classList.remove('open');
+          cntJpg += 1;
+          saveGb += 0.02;
+          photoNo += 1;
+          protectLock.classList.remove('visible');
+          updateCounters();
+          enqueueMockMove();
+          triggerPhotoAnim('anim-right');
+          showFeedback('✓', '已保留 JPG', 'JPG → JPG/　RAW → 待刪除/', '');
+        } else if (action === 'undo') {
+          guardArmed = false;
+          guardModal.classList.remove('open');
+          photoNo = Math.max(1, photoNo - 1);
+          updateCounters();
+          enqueueMockMove();
+          showFeedback('↶', '已復原上一張', '檔案已搬回原位並放回佇列最前', '');
+        }
+      }
+
+      function cycleKind() {
+        kindIdx = (kindIdx + 1) % kinds.length;
+        const k = kinds[kindIdx];
+        ['kind-badge', 'detail-kind'].forEach((id) => {
+          const el = document.getElementById(id);
+          el.textContent = k.label;
+          el.className = 'kind-badge' + (k.cls ? ' ' + k.cls : '');
+        });
+      }
+
+      document.getElementById('disp-btn-1').addEventListener('click', cycleMode);
+      document.getElementById('disp-btn-2').addEventListener('click', cycleMode);
+      document.getElementById('disp-btn-3').addEventListener('click', cycleMode);
+
+      document.querySelectorAll('[data-action]').forEach((btn) => {
+        btn.addEventListener('click', () => executeAction(btn.dataset.action));
+      });
+
+      document.querySelectorAll('[data-dock-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          guardModal.classList.remove('open');
+          errorModal.classList.remove('open');
+          setMode(btn.dataset.dockMode);
+        });
+      });
+
+      document.getElementById('dock-kind').addEventListener('click', cycleKind);
+      document.getElementById('dock-hide').addEventListener('click', () => {
+        screen.classList.add('dock-hidden');
+      });
+      document.getElementById('dock-guard').addEventListener('click', () => {
+        errorModal.classList.remove('open');
+        setMode('info');
+        guardArmed = true;
+        guardModal.classList.add('open');
+      });
+      document.getElementById('dock-error').addEventListener('click', () => {
+        guardModal.classList.remove('open');
+        hasError = true;
+        updateSyncUi();
+        errorModal.classList.add('open');
+      });
+      syncCard.addEventListener('click', () => {
+        hasError = true;
+        updateSyncUi();
+        errorModal.classList.add('open');
+      });
+
+      document.getElementById('guard-cancel').addEventListener('click', () => {
+        guardArmed = false;
+        guardModal.classList.remove('open');
+      });
+      document.getElementById('guard-confirm').addEventListener('click', () => executeAction('discard'));
+
+      document.getElementById('error-dismiss').addEventListener('click', () => {
+        errorModal.classList.remove('open');
+      });
+      document.getElementById('error-retry').addEventListener('click', () => {
+        errorModal.classList.remove('open');
+        hasError = false;
+        pendingQueue = 2;
+        updateSyncUi();
+        showFeedback('↻', '正在重試同步…', '2 項失敗動作已重新排入佇列', '');
+        setTimeout(() => {
+          pendingQueue = 0;
+          updateSyncUi();
+          showFeedback('✓', '同步恢復完成', '所有背景搬檔均已完成', '');
+        }, 1200);
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'd' || e.key === 'D' || e.key === 'i' || e.key === 'I') {
+          e.preventDefault();
+          cycleMode();
+        } else if (e.key === 'Escape') {
+          guardArmed = false;
+          guardModal.classList.remove('open');
+          errorModal.classList.remove('open');
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          executeAction('discard');
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          executeAction('keep-jpg');
+        } else if (e.key === 'ArrowUp' || e.key === ' ') {
+          e.preventDefault();
+          executeAction('keep-both');
+        } else if (e.key === 'ArrowDown' || e.key === 'z' || e.key === 'Z') {
+          e.preventDefault();
+          executeAction('undo');
+        }
+      });
+
+      function applyHash() {
+        const h = location.hash.replace('#', '');
+        guardModal.classList.remove('open');
+        errorModal.classList.remove('open');
+        if (h === 'detail') setMode('detail');
+        else if (h === 'clean') setMode('clean');
+        else if (h === 'guard') {
+          setMode('info');
+          guardArmed = true;
+          guardModal.classList.add('open');
+        } else if (h === 'error') {
+          setMode('info');
+          hasError = true;
+          updateSyncUi();
+          errorModal.classList.add('open');
+        } else {
+          setMode('info');
+        }
+      }
+
+      window.addEventListener('hashchange', applyHash);
+      applyHash();
+      updateSyncUi();
+    })();
+  </script>
+</body>
+</html>

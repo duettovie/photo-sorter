@@ -3,3 +3,6 @@ dist/
 .env
 .env.local
 .DS_Store
+
+# 設計稿用的本機範例照片（repo 是公開的，不要 commit）
+docs/design/**/sample.jpg
