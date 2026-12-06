@@ -4,7 +4,7 @@
 - effort：medium
 - 分支：`gemini/010-focal-35mm`
 - 建立者：Claude，日期：2026-12-07
-- 狀態：已完成待審查
+- 狀態：完成
 
 ## 要做什麼
 主人反映分類畫面顯示「9mm」是錯的，他的相機沒有 9mm。
@@ -56,4 +56,6 @@
   - 實際登入 Google Drive 瀏覽真實 RX100M7 照片（確認 OSD 顯示 `24mm`、詳細模式／放大檢視顯示 `24mm（實際 9.0mm）`）需由 Claude 與人類驗證。
 
 ## 審查紀錄（Claude 填）
-- 
+- 2026-12-07：合格。
+  - Claude 重跑過 `npm test`（153 個測試通過）、lint、build，全部通過。
+  - Claude 用真實檔案 `DSC00273.JPG` 和 `.ARW` 的前 64KB 跑 `parseFocalLength35`，兩個都讀到 24。
