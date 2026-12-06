@@ -4,7 +4,7 @@
 - effort：medium
 - 分支：`gemini/007-camera-ui-mockups`
 - 建立者：Claude，日期：2026-12-06
-- 狀態：已完成，待審查
+- 狀態：完成
 
 ## 要做什麼
 主人覺得任務 006 的全螢幕介面不好看，希望整個 App 看起來像**在數位相機的螢幕上翻看照片**：
@@ -104,4 +104,4 @@
      - 本任務不修改 `src/` 與 `package.json`，且獨立 worktree 未安裝 `node_modules`，因此未重複執行 `npm test` / `npm run lint` / `npm run build`；另外 sandbox 環境無法啟動本機 Chrome 截圖，1440×900 與 1180×820 的實際瀏覽器視覺檢視建議由主人或 Claude 直接開啟 `docs/design/007-camera-ui/index.html` 確認。
 
 ## 審查紀錄（Claude 填）
-- 
+- 2026-12-06：合格。Claude 用 headless Chrome 截圖檢查 1440×900，三種方向都沒有破版、沒有品牌字樣，sample.jpg 沒有 commit。主人選了方向 A，接著做任務 008。
