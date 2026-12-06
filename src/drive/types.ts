@@ -13,11 +13,13 @@ export interface DriveImageMediaMetadata {
   cameraModel?: string;
   exposureTime?: number;
   aperture?: number;
+  exposureBias?: number;
   flashUsed?: boolean;
   focalLength?: number;
   isoSpeed?: number;
   meteringMode?: string;
   exposureMode?: string;
+  whiteBalance?: string;
   lens?: string;
 }
 

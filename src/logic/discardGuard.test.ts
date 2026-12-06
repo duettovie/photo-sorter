@@ -3,7 +3,11 @@ import {
   evaluateDiscardGuard,
   formatDiscardWarning,
   INITIAL_DISCARD_GUARD_STATE,
+  isDiscardGuardActiveForPhoto,
   resetDiscardGuard,
+  resolveDiscardDialogKey,
+  resolveStandardConfirmKey,
+  selectDiscardDialogOption,
 } from './discardGuard';
 
 describe('discardGuard', () => {
@@ -19,7 +23,10 @@ describe('discardGuard', () => {
     expect(first.nextState).toEqual({
       pendingPhotoKey: 'DSC00001',
       rating: 4,
+      selectedOption: 'confirm',
     });
+    expect(isDiscardGuardActiveForPhoto(first.nextState, 'DSC00001')).toBe(true);
+    expect(isDiscardGuardActiveForPhoto(first.nextState, 'DSC00002')).toBe(false);
     expect(formatDiscardWarning(4)).toBe('這張在相機上打過 4 星，再按一次確認刪除');
   });
 
@@ -88,6 +95,7 @@ describe('discardGuard', () => {
     expect(secondPhoto.nextState).toEqual({
       pendingPhotoKey: 'DSC00002',
       rating: 5,
+      selectedOption: 'confirm',
     });
   });
 
@@ -106,5 +114,91 @@ describe('discardGuard', () => {
 
   it('resetDiscardGuard 會清除等待確認狀態', () => {
     expect(resetDiscardGuard()).toEqual(INITIAL_DISCARD_GUARD_STATE);
+  });
+
+  it('確認框開著時再按一次 ← 等於確定，→/↑/↓ 可切換選項，Enter 執行選中項，Esc 取消', () => {
+    // 即使目前停在 cancel，按 ArrowLeft 仍直接等於確定（第二次按都不留）
+    expect(resolveDiscardDialogKey('ArrowLeft', 'cancel')).toEqual({
+      type: 'confirm',
+    });
+    expect(resolveDiscardDialogKey('ArrowLeft', 'confirm')).toEqual({
+      type: 'confirm',
+    });
+
+    // → / ↑ / ↓ 移動選項
+    expect(resolveDiscardDialogKey('ArrowRight', 'confirm')).toEqual({
+      type: 'select',
+      option: 'cancel',
+    });
+    expect(resolveDiscardDialogKey('ArrowUp', 'cancel')).toEqual({
+      type: 'select',
+      option: 'confirm',
+    });
+    expect(resolveDiscardDialogKey('ArrowDown', 'confirm')).toEqual({
+      type: 'select',
+      option: 'cancel',
+    });
+
+    // Enter 依選中項決定
+    expect(resolveDiscardDialogKey('Enter', 'confirm')).toEqual({
+      type: 'confirm',
+    });
+    expect(resolveDiscardDialogKey('Enter', 'cancel')).toEqual({
+      type: 'cancel',
+    });
+
+    // Esc 取消
+    expect(resolveDiscardDialogKey('Escape', 'confirm')).toEqual({
+      type: 'cancel',
+    });
+
+    // 其他分類鍵（空白鍵、Z 等）不動作
+    expect(resolveDiscardDialogKey(' ', 'confirm')).toEqual({ type: 'noop' });
+    expect(resolveDiscardDialogKey('z', 'confirm')).toEqual({ type: 'noop' });
+    expect(resolveDiscardDialogKey('Z', 'confirm')).toEqual({ type: 'noop' });
+  });
+
+  it('selectDiscardDialogOption 僅在有待確認照片時更新選中項', () => {
+    expect(selectDiscardDialogOption(INITIAL_DISCARD_GUARD_STATE, 'cancel')).toBe(
+      INITIAL_DISCARD_GUARD_STATE,
+    );
+
+    const active = evaluateDiscardGuard({
+      state: INITIAL_DISCARD_GUARD_STATE,
+      decision: 'discard',
+      photoKey: 'DSC00001',
+      rating: 1,
+    }).nextState;
+    const moved = selectDiscardDialogOption(active, 'cancel');
+    expect(moved.selectedOption).toBe('cancel');
+  });
+
+  it('一般確認框支援 ←/↑ 選取消、→/↓ 選確定、Enter 執行、Esc 取消', () => {
+    expect(resolveStandardConfirmKey('ArrowLeft', 'confirm')).toEqual({
+      type: 'select',
+      option: 'cancel',
+    });
+    expect(resolveStandardConfirmKey('ArrowUp', 'confirm')).toEqual({
+      type: 'select',
+      option: 'cancel',
+    });
+    expect(resolveStandardConfirmKey('ArrowRight', 'cancel')).toEqual({
+      type: 'select',
+      option: 'confirm',
+    });
+    expect(resolveStandardConfirmKey('ArrowDown', 'cancel')).toEqual({
+      type: 'select',
+      option: 'confirm',
+    });
+    expect(resolveStandardConfirmKey('Enter', 'confirm')).toEqual({
+      type: 'confirm',
+    });
+    expect(resolveStandardConfirmKey('Enter', 'cancel')).toEqual({
+      type: 'cancel',
+    });
+    expect(resolveStandardConfirmKey('Escape', 'confirm')).toEqual({
+      type: 'cancel',
+    });
+    expect(resolveStandardConfirmKey('z', 'confirm')).toEqual({ type: 'noop' });
   });
 });
