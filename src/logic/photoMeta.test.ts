@@ -4,6 +4,7 @@ import {
   formatAperture,
   formatCaptureTime,
   formatExposureBias,
+  formatFocalDisplay,
   formatFocalLength,
   formatIso,
   formatShutterSpeed,
@@ -83,6 +84,26 @@ describe('toLargeThumbnailUrl', () => {
   });
 });
 
+describe('formatFocalDisplay', () => {
+  it('OSD 模式：有等效焦距顯示等效焦距，否則用實際焦距 × 2.7 估算，皆無顯示破折號', () => {
+    expect(formatFocalDisplay(24, 9, 'osd')).toBe('24mm');
+    expect(formatFocalDisplay(200, 72, 'osd')).toBe('200mm');
+    expect(formatFocalDisplay(null, 9, 'osd')).toBe('約24mm');
+    expect(formatFocalDisplay(undefined, 72, 'osd')).toBe('約194mm');
+    expect(formatFocalDisplay(null, null, 'osd')).toBe('—');
+    expect(formatFocalDisplay(0, 0, 'osd')).toBe('—');
+  });
+
+  it('詳細／放大模式：同時顯示等效焦距與實際焦距（小數一位）', () => {
+    expect(formatFocalDisplay(24, 9, 'detail')).toBe('24mm（實際 9.0mm）');
+    expect(formatFocalDisplay(200, 72, 'detail')).toBe('200mm（實際 72.0mm）');
+    expect(formatFocalDisplay(50, 18.54, 'detail')).toBe('50mm（實際 18.5mm）');
+    expect(formatFocalDisplay(24, null, 'detail')).toBe('24mm');
+    expect(formatFocalDisplay(null, 9, 'detail')).toBe('約24mm（實際 9.0mm）');
+    expect(formatFocalDisplay(undefined, undefined, 'detail')).toBe('—');
+  });
+});
+
 describe('其他拍攝資訊格式化與整合', () => {
   it('能正確格式化光圈、ISO、焦距與拍攝時間', () => {
     expect(formatAperture(2.8)).toBe('f/2.8');
@@ -101,7 +122,7 @@ describe('其他拍攝資訊格式化與整合', () => {
           aperture: 2.8,
           isoSpeed: 200,
           exposureBias: 0.7,
-          focalLength: 24,
+          focalLength: 9,
           time: '2026:12:03 10:15:00',
           width: 5472,
           height: 3648,
@@ -118,6 +139,7 @@ describe('其他拍攝資訊格式化與整合', () => {
           exposureBias: -1.0,
         },
       },
+      24,
     );
 
     expect(info).toEqual({
@@ -126,6 +148,7 @@ describe('其他拍攝資訊格式化與整合', () => {
       iso: 'ISO 200',
       exposureBias: '+0.7',
       focalLength: '24mm',
+      focalLengthDetail: '24mm（實際 9.0mm）',
       captureTime: '2026-12-03 10:15:00',
       dimensions: '5472 × 3648',
       camera: 'CAM RX-TEST',

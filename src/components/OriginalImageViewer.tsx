@@ -472,7 +472,9 @@ export function OriginalImageViewer({
       if (shootingInfo.aperture !== '—') parts.push(shootingInfo.aperture);
       if (shootingInfo.iso !== '—') parts.push(shootingInfo.iso);
       if (shootingInfo.exposureBias !== '—') parts.push(shootingInfo.exposureBias);
-      if (shootingInfo.focalLength !== '—') parts.push(shootingInfo.focalLength);
+      if (shootingInfo.focalLengthDetail !== '—') {
+        parts.push(shootingInfo.focalLengthDetail);
+      }
     }
     return parts.join(' · ');
   }, [naturalSize, shootingInfo]);

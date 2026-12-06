@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DriveFileWithPath } from '../drive/types';
 import type { PhotoPair } from './pairing';
 import {
+  fetchPairHeaderMetadata,
   fetchPairRating,
   RATING_RANGE_END,
   RATING_RANGE_START,
@@ -191,5 +192,115 @@ describe('RatingLoader', () => {
     }
     expect(maxActive).toBe(3);
     prioLoader.dispose();
+  });
+
+  it('在同一次 64KB 讀取中同步解析並快取 focal35（成對優先 JPG，JPG 讀不到才用 RAW）', async () => {
+    const buildTiffWithFocalAndXmp = (
+      focal35: number | null,
+      rating: number | null,
+    ): Uint8Array => {
+      // 小端 TIFF：IFD0 有 ExifIFDPointer，Exif IFD 可選含 tag 0xA405，尾端附上 XMP
+      const ifd0Offset = 8;
+      const ifd0Size = 2 + 12 + 4;
+      const exifOffset = ifd0Offset + ifd0Size;
+      const exifCount = focal35 === null ? 0 : 1;
+      const exifSize = 2 + exifCount * 12 + 4;
+      const xmpBytes = encodeRating(rating);
+      const buf = new Uint8Array(exifOffset + exifSize + xmpBytes.length);
+      const view = new DataView(buf.buffer);
+
+      // II*\0 + ifd0Offset
+      buf[0] = 0x49;
+      buf[1] = 0x49;
+      view.setUint16(2, 42, true);
+      view.setUint32(4, ifd0Offset, true);
+
+      // IFD0: 1 entry (ExifIFDPointer 0x8769)
+      view.setUint16(ifd0Offset, 1, true);
+      view.setUint16(ifd0Offset + 2, 0x8769, true);
+      view.setUint16(ifd0Offset + 4, 4, true);
+      view.setUint32(ifd0Offset + 6, 1, true);
+      view.setUint32(ifd0Offset + 10, exifOffset, true);
+
+      // Exif IFD
+      view.setUint16(exifOffset, exifCount, true);
+      if (focal35 !== null) {
+        view.setUint16(exifOffset + 2, 0xa405, true);
+        view.setUint16(exifOffset + 4, 3, true);
+        view.setUint32(exifOffset + 6, 1, true);
+        view.setUint16(exifOffset + 10, focal35, true);
+      }
+
+      buf.set(xmpBytes, exifOffset + exifSize);
+      return buf;
+    };
+
+    const wrapJpegWithXmp = (tiff: Uint8Array): Uint8Array => {
+      // 把 TIFF 放進 APP1 Exif\0\0，讓 parseFocalLength35 與 parseXmpRating 都能從同一份位元組解析
+      const exifHeader = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00];
+      const app1Len = 2 + exifHeader.length + tiff.length;
+      const out = new Uint8Array(2 + 2 + app1Len + 2);
+      out[0] = 0xff;
+      out[1] = 0xd8;
+      out[2] = 0xff;
+      out[3] = 0xe1;
+      out[4] = (app1Len >>> 8) & 0xff;
+      out[5] = app1Len & 0xff;
+      out.set(exifHeader, 6);
+      out.set(tiff, 12);
+      out[out.length - 2] = 0xff;
+      out[out.length - 1] = 0xd9;
+      return out;
+    };
+
+    const files: Record<string, Uint8Array> = {
+      // 成對：JPG 有星號也有 24mm，不應再讀 RAW
+      'PAIR1-jpg': wrapJpegWithXmp(buildTiffWithFocalAndXmp(24, 4)),
+      'PAIR1-raw': buildTiffWithFocalAndXmp(50, 4),
+      // 成對：JPG 無星號且有 70mm，RAW 有 200mm -> 優先採用 JPG 的 70mm
+      'PAIR2-jpg': wrapJpegWithXmp(buildTiffWithFocalAndXmp(70, 0)),
+      'PAIR2-raw': buildTiffWithFocalAndXmp(200, 0),
+      // 成對：JPG 無星號且讀不到焦距，RAW 有 135mm -> 回退採用 RAW 的 135mm
+      'PAIR3-jpg': encodeRating(0),
+      'PAIR3-raw': buildTiffWithFocalAndXmp(135, 3),
+      // 只有 RAW：從 RAW 讀出 200mm
+      'RAWONLY-raw': buildTiffWithFocalAndXmp(200, null),
+    };
+
+    const downloadFileRange = vi.fn(async (fileId: string) => {
+      return files[fileId] ?? new Uint8Array();
+    });
+
+    // 先測單一函式
+    const meta3 = await fetchPairHeaderMetadata(
+      { downloadFileRange },
+      makePair('PAIR3'),
+    );
+    expect(meta3).toEqual({ rating: 3, focal35: 135 });
+    downloadFileRange.mockClear();
+
+    const loader = new RatingLoader({ driveClient: { downloadFileRange } });
+    const pairs = [
+      makePair('PAIR1'),
+      makePair('PAIR2'),
+      makePair('PAIR3'),
+      makePair('RAWONLY', { jpg: false, raw: true }),
+    ];
+
+    loader.prioritize(pairs);
+
+    await vi.waitFor(() => {
+      expect(loader.getSnapshot().focal35.size).toBe(4);
+    });
+
+    const snapshot = loader.getSnapshot();
+    expect(snapshot.focal35.get('PAIR1')).toBe(24);
+    expect(snapshot.focal35.get('PAIR2')).toBe(70);
+    expect(snapshot.focal35.get('PAIR3')).toBe(135);
+    expect(snapshot.focal35.get('RAWONLY')).toBe(200);
+    // PAIR1(1) + PAIR2(2) + PAIR3(2) + RAWONLY(1) = 6，沒有多發任何請求
+    expect(downloadFileRange).toHaveBeenCalledTimes(6);
+
+    loader.dispose();
   });
 });

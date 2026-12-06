@@ -367,7 +367,7 @@ export function DetailViewPanel({
               <div className="cam-spec-row">
                 <span className="cam-spec-k">焦距</span>
                 <span className="cam-spec-v">
-                  {shootingInfo?.focalLength ?? '—'}
+                  {shootingInfo?.focalLengthDetail ?? '—'}
                 </span>
               </div>
               <div className="cam-spec-row">
