@@ -430,12 +430,16 @@ export function SortScreen({
     }
   }, [arwPreviewLoader, currentPreviewResolution.kind, currentRaw]);
 
+  const currentFocal35 = currentPair
+    ? ratingSnapshot.focal35.get(currentPair.stem)
+    : undefined;
+
   const currentShootingInfo = useMemo(() => {
     if (!currentPair) {
       return null;
     }
-    return extractShootingInfo(currentJpg, currentRaw);
-  }, [currentPair, currentJpg, currentRaw]);
+    return extractShootingInfo(currentJpg, currentRaw, currentFocal35);
+  }, [currentPair, currentJpg, currentRaw, currentFocal35]);
 
   const currentPairKey = currentPair ? getPairKey(currentPair) : null;
   const currentRating = currentPair

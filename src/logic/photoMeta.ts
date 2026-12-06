@@ -1,11 +1,16 @@
 import type { DriveFile, DriveImageMediaMetadata } from '../drive/types';
 
+export type FocalDisplayMode = 'osd' | 'detail';
+
 export interface ShootingInfo {
   shutterSpeed: string;
   aperture: string;
   iso: string;
   exposureBias: string;
+  /** OSD 參數列用的焦距顯示（35mm 等效或估算） */
   focalLength: string;
+  /** 詳細模式與放大檢視用的焦距顯示（含實際焦距） */
+  focalLengthDetail: string;
   captureTime: string;
   dimensions: string;
   camera: string;
@@ -137,6 +142,48 @@ export function formatFocalLength(focalLength?: number): string {
   return `${formatTrimmedNumber(focalLength, 1)}mm`;
 }
 
+/** 1 吋感光元件（RX100M7）的 35mm 等效焦距估算倍率 */
+const FOCAL_35MM_ESTIMATE_FACTOR = 2.7;
+
+function isValidFocal(value?: number | null): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+/**
+ * 格式化 35mm 等效焦距顯示：
+ * - `osd` 模式（分類畫面 OSD 參數列）：
+ *   - 有等效焦距 -> `24mm`
+ *   - 無等效焦距、有實際焦距 -> 以實際焦距 × 2.7 四捨五入估算，顯示 `約24mm`
+ *   - 皆無 -> `—`
+ * - `detail` 模式（詳細模式與放大檢視）：
+ *   - 兩者皆有 -> `24mm（實際 9.0mm）`
+ *   - 只有等效焦距 -> `24mm`
+ *   - 只有實際焦距 -> `約24mm（實際 9.0mm）`
+ *   - 皆無 -> `—`
+ */
+export function formatFocalDisplay(
+  focal35: number | null | undefined,
+  focalActual: number | null | undefined,
+  mode: FocalDisplayMode,
+): string {
+  const has35 = isValidFocal(focal35);
+  const hasActual = isValidFocal(focalActual);
+
+  if (!has35 && !hasActual) {
+    return '—';
+  }
+
+  const primaryText = has35
+    ? `${Math.round(focal35)}mm`
+    : `約${Math.round(focalActual! * FOCAL_35MM_ESTIMATE_FACTOR)}mm`;
+
+  if (mode === 'detail' && hasActual) {
+    return `${primaryText}（實際 ${focalActual.toFixed(1)}mm）`;
+  }
+
+  return primaryText;
+}
+
 /**
  * 格式化拍攝時間：
  * Drive 的 imageMediaMetadata.time 常見為 EXIF 格式 "2026:12:03 14:30:15"，
@@ -207,6 +254,7 @@ export function formatFlashUsed(flashUsed?: boolean): string {
 export function extractShootingInfo(
   jpg?: Pick<DriveFile, 'imageMediaMetadata'>,
   raw?: Pick<DriveFile, 'imageMediaMetadata'>,
+  focal35?: number | null,
 ): ShootingInfo {
   const primary: DriveImageMediaMetadata = jpg?.imageMediaMetadata ?? {};
   const fallback: DriveImageMediaMetadata = raw?.imageMediaMetadata ?? {};
@@ -243,7 +291,8 @@ export function extractShootingInfo(
     aperture: formatAperture(aperture),
     iso: formatIso(isoSpeed),
     exposureBias: formatExposureBias(exposureBias),
-    focalLength: formatFocalLength(focalLength),
+    focalLength: formatFocalDisplay(focal35, focalLength, 'osd'),
+    focalLengthDetail: formatFocalDisplay(focal35, focalLength, 'detail'),
     captureTime: formatCaptureTime(time),
     dimensions,
     camera,

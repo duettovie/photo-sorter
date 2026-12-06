@@ -1,4 +1,5 @@
 import type { DriveClient } from '../drive/client';
+import { parseFocalLength35 } from './exifFocal35';
 import type { PhotoPair } from './pairing';
 import { parseXmpRating } from './xmpRating';
 
@@ -20,8 +21,93 @@ export interface RatingLoaderOptions {
 export interface RatingLoaderSnapshot {
   /** 已成功讀出結果的評等快取（stem -> 0–5 或 null）；尚未讀完或失敗的不會在內 */
   ratings: ReadonlyMap<string, number | null>;
+  /** 已成功讀出結果的 35mm 等效焦距快取（stem -> mm 或 null）；尚未讀完或失敗的不會在內 */
+  focal35: ReadonlyMap<string, number | null>;
   /** 目前已讀到有相機星號（rating > 0）的照片張數 */
   ratedCount: number;
+}
+
+export interface PairHeaderMetadata {
+  rating: number | null;
+  focal35: number | null;
+}
+
+/**
+ * 在同一次前 64KB Range 下載中同時解析相機評等與 35mm 等效焦距：
+ * - 有 JPG 時先讀 JPG 前 64KB；若評等 > 0 直接採用，不再讀 RAW。
+ * - 成對照片中 JPG 評等為 0 或 null（或讀取失敗）時，再讀 RAW 前 64KB（任一檔案有星號就算）。
+ * - 等效焦距優先採用 JPG 的結果，JPG 讀不到才用 RAW 的。
+ * - 只有 RAW 時直接讀 RAW 前 64KB。
+ * - 讀取失敗時回傳 undefined，不拋出錯誤。
+ */
+export async function fetchPairHeaderMetadata(
+  driveClient: RatingRangeDownloader,
+  pair: PhotoPair,
+): Promise<PairHeaderMetadata | undefined> {
+  if (pair.jpg) {
+    let jpgRating: number | null = null;
+    let jpgFocal35: number | null = null;
+    let jpgFailed = false;
+
+    try {
+      const jpgBytes = await driveClient.downloadFileRange(
+        pair.jpg.id,
+        RATING_RANGE_START,
+        RATING_RANGE_END,
+      );
+      jpgRating = parseXmpRating(jpgBytes);
+      jpgFocal35 = parseFocalLength35(jpgBytes);
+    } catch {
+      jpgFailed = true;
+    }
+
+    if (!jpgFailed && jpgRating !== null && jpgRating > 0) {
+      return { rating: jpgRating, focal35: jpgFocal35 };
+    }
+
+    if (!pair.raw) {
+      return jpgFailed ? undefined : { rating: jpgRating, focal35: jpgFocal35 };
+    }
+
+    try {
+      const rawBytes = await driveClient.downloadFileRange(
+        pair.raw.id,
+        RATING_RANGE_START,
+        RATING_RANGE_END,
+      );
+      const rawRating = parseXmpRating(rawBytes);
+      const rawFocal35 = parseFocalLength35(rawBytes);
+      const focal35 = jpgFocal35 ?? rawFocal35;
+
+      if (rawRating !== null && rawRating > 0) {
+        return { rating: rawRating, focal35 };
+      }
+      if (jpgRating === 0 || rawRating === 0) {
+        return { rating: 0, focal35 };
+      }
+      return { rating: null, focal35 };
+    } catch {
+      return jpgFailed ? undefined : { rating: jpgRating, focal35: jpgFocal35 };
+    }
+  }
+
+  if (pair.raw) {
+    try {
+      const rawBytes = await driveClient.downloadFileRange(
+        pair.raw.id,
+        RATING_RANGE_START,
+        RATING_RANGE_END,
+      );
+      return {
+        rating: parseXmpRating(rawBytes),
+        focal35: parseFocalLength35(rawBytes),
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  return { rating: null, focal35: null };
 }
 
 /**
@@ -35,62 +121,8 @@ export async function fetchPairRating(
   driveClient: RatingRangeDownloader,
   pair: PhotoPair,
 ): Promise<number | null | undefined> {
-  if (pair.jpg) {
-    let jpgRating: number | null | undefined;
-    let jpgFailed = false;
-
-    try {
-      const jpgBytes = await driveClient.downloadFileRange(
-        pair.jpg.id,
-        RATING_RANGE_START,
-        RATING_RANGE_END,
-      );
-      jpgRating = parseXmpRating(jpgBytes);
-    } catch {
-      jpgFailed = true;
-    }
-
-    if (!jpgFailed && jpgRating !== null && jpgRating !== undefined && jpgRating > 0) {
-      return jpgRating;
-    }
-
-    if (!pair.raw) {
-      return jpgFailed ? undefined : jpgRating;
-    }
-
-    try {
-      const rawBytes = await driveClient.downloadFileRange(
-        pair.raw.id,
-        RATING_RANGE_START,
-        RATING_RANGE_END,
-      );
-      const rawRating = parseXmpRating(rawBytes);
-      if (rawRating !== null && rawRating > 0) {
-        return rawRating;
-      }
-      if (jpgRating === 0 || rawRating === 0) {
-        return 0;
-      }
-      return null;
-    } catch {
-      return jpgFailed ? undefined : jpgRating;
-    }
-  }
-
-  if (pair.raw) {
-    try {
-      const rawBytes = await driveClient.downloadFileRange(
-        pair.raw.id,
-        RATING_RANGE_START,
-        RATING_RANGE_END,
-      );
-      return parseXmpRating(rawBytes);
-    } catch {
-      return undefined;
-    }
-  }
-
-  return null;
+  const result = await fetchPairHeaderMetadata(driveClient, pair);
+  return result?.rating;
 }
 
 /**
@@ -105,6 +137,7 @@ export class RatingLoader {
   private readonly backgroundConcurrency: number;
 
   private readonly ratings = new Map<string, number | null>();
+  private readonly focal35 = new Map<string, number | null>();
   private readonly attemptedStems = new Set<string>();
   private readonly inFlightStems = new Set<string>();
   private readonly listeners = new Set<() => void>();
@@ -118,6 +151,7 @@ export class RatingLoader {
 
   private snapshot: RatingLoaderSnapshot = {
     ratings: new Map(),
+    focal35: new Map(),
     ratedCount: 0,
   };
 
@@ -225,19 +259,21 @@ export class RatingLoader {
     this.activeCount += 1;
     this.inFlightStems.add(pair.stem);
 
-    void fetchPairRating(this.driveClient, pair)
-      .then((rating) => {
+    void fetchPairHeaderMetadata(this.driveClient, pair)
+      .then((metadata) => {
         if (this.disposed) {
           return;
         }
         this.attemptedStems.add(pair.stem);
-        if (rating !== undefined) {
-          this.ratings.set(pair.stem, rating);
-          if (rating !== null && rating > 0) {
+        if (metadata !== undefined) {
+          this.ratings.set(pair.stem, metadata.rating);
+          this.focal35.set(pair.stem, metadata.focal35);
+          if (metadata.rating !== null && metadata.rating > 0) {
             this.ratedCount += 1;
           }
           this.snapshot = {
             ratings: new Map(this.ratings),
+            focal35: new Map(this.focal35),
             ratedCount: this.ratedCount,
           };
           for (const listener of this.listeners) {
