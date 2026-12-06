@@ -4,10 +4,17 @@ export interface ShootingInfo {
   shutterSpeed: string;
   aperture: string;
   iso: string;
+  exposureBias: string;
   focalLength: string;
   captureTime: string;
   dimensions: string;
   camera: string;
+  exposureMode: string;
+  meteringMode: string;
+  whiteBalance: string;
+  flashUsed: string;
+  width?: number;
+  height?: number;
 }
 
 function formatTrimmedNumber(value: number, maxFractionDigits = 1): string {
@@ -94,6 +101,30 @@ export function formatIso(isoSpeed?: number): string {
   return `ISO ${Math.round(isoSpeed)}`;
 }
 
+/**
+ * 格式化曝光補償（imageMediaMetadata.exposureBias）：
+ * - 0（或四捨五入至小數一位為 0）-> "±0.0"
+ * - 正值 -> "+0.7"、"+1.0"
+ * - 負值 -> "-1.3"、"-0.3"
+ * - 缺值或無效數值 -> "—"
+ */
+export function formatExposureBias(exposureBias?: number): string {
+  if (typeof exposureBias !== 'number' || !Number.isFinite(exposureBias)) {
+    return '—';
+  }
+
+  const rounded = Math.round(exposureBias * 10) / 10;
+  if (Math.abs(rounded) < 0.05) {
+    return '±0.0';
+  }
+
+  if (rounded > 0) {
+    return `+${rounded.toFixed(1)}`;
+  }
+
+  return `-${Math.abs(rounded).toFixed(1)}`;
+}
+
 /** 格式化焦距（例如 24 -> "24mm"、72.5 -> "72.5mm"） */
 export function formatFocalLength(focalLength?: number): string {
   if (
@@ -125,6 +156,53 @@ export function formatCaptureTime(time?: string): string {
   return trimmed;
 }
 
+/** 格式化曝光模式 */
+export function formatExposureMode(mode?: string): string {
+  if (!mode || !mode.trim()) {
+    return '—';
+  }
+  const normalized = mode.trim().toLowerCase();
+  if (normalized === 'auto') return '自動';
+  if (normalized === 'manual') return '手動 (M)';
+  if (normalized === 'auto bracket' || normalized === 'bracket') return '包圍曝光';
+  return mode.trim();
+}
+
+/** 格式化測光模式 */
+export function formatMeteringMode(mode?: string): string {
+  if (!mode || !mode.trim()) {
+    return '—';
+  }
+  const normalized = mode.trim().toLowerCase();
+  if (normalized === 'pattern' || normalized === 'multi-segment') return '多重測光';
+  if (normalized === 'centerweightedaverage' || normalized === 'center weighted average') {
+    return '中央偏重';
+  }
+  if (normalized === 'spot') return '點測光';
+  if (normalized === 'average') return '平均測光';
+  if (normalized === 'partial') return '局部測光';
+  return mode.trim();
+}
+
+/** 格式化白平衡 */
+export function formatWhiteBalance(wb?: string): string {
+  if (!wb || !wb.trim()) {
+    return '—';
+  }
+  const normalized = wb.trim().toLowerCase();
+  if (normalized === 'auto') return '自動 (AWB)';
+  if (normalized === 'manual') return '手動';
+  return wb.trim();
+}
+
+/** 格式化閃光燈狀態 */
+export function formatFlashUsed(flashUsed?: boolean): string {
+  if (typeof flashUsed !== 'boolean') {
+    return '—';
+  }
+  return flashUsed ? '已閃光' : '未閃光';
+}
+
 /** 從照片組的 JPG（若缺欄則回退 RAW）整理出顯示用的拍攝資訊 */
 export function extractShootingInfo(
   jpg?: Pick<DriveFile, 'imageMediaMetadata'>,
@@ -136,15 +214,19 @@ export function extractShootingInfo(
   const exposureTime = primary.exposureTime ?? fallback.exposureTime;
   const aperture = primary.aperture ?? fallback.aperture;
   const isoSpeed = primary.isoSpeed ?? fallback.isoSpeed;
+  const exposureBias = primary.exposureBias ?? fallback.exposureBias;
   const focalLength = primary.focalLength ?? fallback.focalLength;
   const time = primary.time ?? fallback.time;
   const width = primary.width ?? fallback.width;
   const height = primary.height ?? fallback.height;
   const cameraMake = primary.cameraMake ?? fallback.cameraMake;
   const cameraModel = primary.cameraModel ?? fallback.cameraModel;
+  const exposureMode = primary.exposureMode ?? fallback.exposureMode;
+  const meteringMode = primary.meteringMode ?? fallback.meteringMode;
+  const whiteBalance = primary.whiteBalance ?? fallback.whiteBalance;
+  const flashUsed = primary.flashUsed ?? fallback.flashUsed;
 
-  const dimensions =
-    width && height ? `${width} × ${height}` : '—';
+  const dimensions = width && height ? `${width} × ${height}` : '—';
 
   let camera = '—';
   if (cameraModel) {
@@ -160,9 +242,16 @@ export function extractShootingInfo(
     shutterSpeed: formatShutterSpeed(exposureTime),
     aperture: formatAperture(aperture),
     iso: formatIso(isoSpeed),
+    exposureBias: formatExposureBias(exposureBias),
     focalLength: formatFocalLength(focalLength),
     captureTime: formatCaptureTime(time),
     dimensions,
     camera,
+    exposureMode: formatExposureMode(exposureMode),
+    meteringMode: formatMeteringMode(meteringMode),
+    whiteBalance: formatWhiteBalance(whiteBalance),
+    flashUsed: formatFlashUsed(flashUsed),
+    width,
+    height,
   };
 }

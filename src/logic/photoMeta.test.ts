@@ -3,6 +3,7 @@ import {
   extractShootingInfo,
   formatAperture,
   formatCaptureTime,
+  formatExposureBias,
   formatFocalLength,
   formatIso,
   formatShutterSpeed,
@@ -38,6 +39,27 @@ describe('formatShutterSpeed', () => {
     expect(formatShutterSpeed(0)).toBe('—');
     expect(formatShutterSpeed(-0.1)).toBe('—');
     expect(formatShutterSpeed(Number.NaN)).toBe('—');
+  });
+});
+
+describe('formatExposureBias', () => {
+  it('能正確格式化 0、正值、負值與四捨五入', () => {
+    expect(formatExposureBias(0)).toBe('±0.0');
+    expect(formatExposureBias(-0)).toBe('±0.0');
+    expect(formatExposureBias(0.02)).toBe('±0.0');
+    expect(formatExposureBias(-0.02)).toBe('±0.0');
+    expect(formatExposureBias(0.7)).toBe('+0.7');
+    expect(formatExposureBias(2 / 3)).toBe('+0.7');
+    expect(formatExposureBias(1)).toBe('+1.0');
+    expect(formatExposureBias(-1.3)).toBe('-1.3');
+    expect(formatExposureBias(-4 / 3)).toBe('-1.3');
+    expect(formatExposureBias(-2)).toBe('-2.0');
+  });
+
+  it('缺值或無效數值回傳破折號', () => {
+    expect(formatExposureBias(undefined)).toBe('—');
+    expect(formatExposureBias(Number.NaN)).toBe('—');
+    expect(formatExposureBias(Number.POSITIVE_INFINITY)).toBe('—');
   });
 });
 
@@ -78,16 +100,22 @@ describe('其他拍攝資訊格式化與整合', () => {
           exposureTime: 0.004,
           aperture: 2.8,
           isoSpeed: 200,
+          exposureBias: 0.7,
           focalLength: 24,
           time: '2026:12:03 10:15:00',
           width: 5472,
           height: 3648,
+          exposureMode: 'auto',
+          meteringMode: 'pattern',
+          whiteBalance: 'auto',
+          flashUsed: false,
         },
       },
       {
         imageMediaMetadata: {
-          cameraMake: 'SONY',
-          cameraModel: 'DSC-RX100M7',
+          cameraMake: 'CAM',
+          cameraModel: 'RX-TEST',
+          exposureBias: -1.0,
         },
       },
     );
@@ -96,10 +124,28 @@ describe('其他拍攝資訊格式化與整合', () => {
       shutterSpeed: '1/250',
       aperture: 'f/2.8',
       iso: 'ISO 200',
+      exposureBias: '+0.7',
       focalLength: '24mm',
       captureTime: '2026-12-03 10:15:00',
       dimensions: '5472 × 3648',
-      camera: 'SONY DSC-RX100M7',
+      camera: 'CAM RX-TEST',
+      exposureMode: '自動',
+      meteringMode: '多重測光',
+      whiteBalance: '自動 (AWB)',
+      flashUsed: '未閃光',
+      width: 5472,
+      height: 3648,
     });
+  });
+
+  it('JPG 缺少 exposureBias 時會回退 RAW，皆無時回傳破折號', () => {
+    const fromRaw = extractShootingInfo(
+      { imageMediaMetadata: { isoSpeed: 100 } },
+      { imageMediaMetadata: { exposureBias: -1.3 } },
+    );
+    expect(fromRaw.exposureBias).toBe('-1.3');
+
+    const empty = extractShootingInfo(undefined, undefined);
+    expect(empty.exposureBias).toBe('—');
   });
 });
