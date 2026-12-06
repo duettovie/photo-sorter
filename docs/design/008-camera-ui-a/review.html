@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>待刪除複查：相機索引顯示 12/30 格（方向 A）— 照片去留分類器</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --fg: #ffffff;
+      --fg-sub: #c6cbd2;
+      --fg-dim: #7f8590;
+      --accent: #ff8c00;
+      --star: #ffd400;
+      --danger: #ff3b30;
+      --line: #343840;
+      --mono: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', ui-monospace, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden; background: #000; color: var(--fg);
+      font-family: var(--mono); font-variant-numeric: tabular-nums; user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .ic { width: 16px; height: 16px; display: inline-block; vertical-align: middle; flex-shrink: 0; }
+
+    .screen {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: #000;
+      padding: 12px 16px 10px;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    /* 頂部索引控制列 */
+    .idx-header {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1.5px solid #353942;
+      padding-bottom: 8px;
+    }
+
+    .head-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .mode-pill {
+      background: var(--accent);
+      color: #000;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      letter-spacing: 0.06em;
+    }
+
+    .head-title {
+      font-family: var(--sans);
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .head-meta {
+      font-size: 12.5px;
+      color: var(--fg-sub);
+    }
+
+    .head-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .density-toggle {
+      display: inline-flex;
+      border: 1.5px solid #595f6a;
+    }
+
+    .den-btn {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border: none;
+      background: #0b0d10;
+      color: var(--fg-sub);
+      cursor: pointer;
+    }
+    .den-btn.active { background: var(--accent); color: #000; }
+
+    .cam-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border: 1.5px solid #595f6a;
+      background: #0b0d10;
+      color: #e4e8ee;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .cam-btn:hover { border-color: var(--accent); color: #fff; }
+    .cam-btn.danger { border-color: var(--danger); background: #2c0806; color: #ff9c97; }
+    .cam-btn.danger:hover { background: var(--danger); color: #fff; }
+
+    /* 相機索引牆：12 格（4×3）與 30 格（6×5）精準 3:2 格陣 */
+    .grid-area {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .index-grid {
+      width: 100%;
+      max-height: 100%;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      align-content: center;
+    }
+
+    .screen[data-density="30"] .index-grid {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .tile {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 3 / 2;
+      background: #050607;
+      border: 2px solid #2b2f37;
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    .tile:hover { border-color: #7c838f; }
+
+    /* 選中格：鮮明相機橘框 */
+    .tile.selected {
+      border: 3px solid var(--accent);
+      box-shadow: 0 0 0 1px #000;
+      z-index: 2;
+    }
+
+    .tile img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .t-seq {
+      position: absolute;
+      top: 4px;
+      left: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #fff;
+      text-shadow: 0 0 2px #000, 1px 1px 0 #000, -1px -1px 0 #000;
+    }
+
+    .t-star {
+      position: absolute;
+      top: 4px;
+      right: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--star);
+      text-shadow: 0 0 2px #000, 1px 1px 0 #000, -1px -1px 0 #000;
+    }
+
+    .t-foot {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 3px 6px;
+      background: linear-gradient(0deg, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.45) 70%, transparent 100%);
+      font-size: 11px;
+    }
+
+    .t-kind {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 0 4px;
+      border: 1px solid #fff;
+      background: rgba(0, 0, 0, 0.72);
+    }
+    .t-kind.both { border-color: #ff6b63; color: #ff9f9a; }
+    .t-kind.raw { border-color: var(--accent); color: #ffc77d; }
+
+    /* 30 格高密度精簡顯示 */
+    .screen[data-density="30"] .t-seq { font-size: 9.5px; top: 2px; left: 3px; }
+    .screen[data-density="30"] .t-star { font-size: 9.5px; top: 2px; right: 3px; }
+    .screen[data-density="30"] .t-foot { padding: 2px 4px; font-size: 9.5px; }
+    .screen[data-density="30"] .t-kind { font-size: 8.5px; padding: 0 3px; }
+
+    /* 底部資訊與操作列 */
+    .idx-footer {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      border-top: 1px solid #2b2f37;
+      padding-top: 8px;
+      font-size: 12.5px;
+    }
+
+    .sel-readout {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      color: var(--fg-sub);
+    }
+    .sel-readout strong { color: #fff; }
+    .sel-readout .hi { color: var(--accent); }
+
+    /* ========== 相機選單式彈窗（救回選單 & 全部丟垃圾桶確認框） ========== */
+    .cam-menu-mask {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(0, 0, 0, 0.64);
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .cam-menu-mask.open { display: flex; }
+
+    .cam-menu-box {
+      width: min(440px, 100%);
+      background: #090a0c;
+      border: 2px solid #969ba3;
+      box-shadow: 0 0 0 2px #000, 0 20px 50px rgba(0, 0, 0, 0.92);
+    }
+
+    .cam-menu-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 14px;
+      background: #17191d;
+      border-bottom: 1px solid #484c54;
+      font-family: var(--sans);
+      font-size: 13.5px;
+      font-weight: 700;
+    }
+
+    .cam-menu-preview {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-bottom: 1px solid #2b2f36;
+      background: #050607;
+    }
+
+    .cam-menu-preview img {
+      width: 96px;
+      height: 64px;
+      aspect-ratio: 3 / 2;
+      object-fit: cover;
+      border: 1px solid #494e58;
+    }
+
+    .cam-menu-vertical {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .v-opt {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      padding: 12px 16px;
+      border: none;
+      border-bottom: 1px solid #262a31;
+      background: #0f1115;
+      color: #e4e8ee;
+      font-family: var(--sans);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: left;
+    }
+    .v-opt:last-child { border-bottom: none; }
+    .v-opt .sub { font-family: var(--mono); font-size: 11.5px; font-weight: 500; color: var(--fg-dim); }
+
+    /* 選中項：相機橘色反白 */
+    .v-opt.active { background: var(--accent); color: #000; }
+    .v-opt.active .sub { color: #1a1000; }
+
+    .cam-menu-body {
+      padding: 16px 18px;
+      font-family: var(--sans);
+      font-size: 14.5px;
+      line-height: 1.55;
+      text-align: center;
+    }
+    .cam-menu-note {
+      margin-top: 10px;
+      padding: 6px 10px;
+      border: 1px solid #2e4a35;
+      background: #08120a;
+      color: #96e6ad;
+      font-size: 12px;
+    }
+
+    .cam-menu-horiz {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-top: 1px solid #484c54;
+    }
+    .h-opt {
+      padding: 11px 14px;
+      border: none;
+      border-right: 1px solid #353942;
+      background: #101216;
+      color: #e4e8ee;
+      font-family: var(--sans);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .h-opt:last-child { border-right: none; }
+    .h-opt.active { background: var(--accent); color: #000; }
+
+    .cam-menu-hint {
+      padding: 6px 12px;
+      background: #060708;
+      border-top: 1px solid #25282e;
+      font-size: 11px;
+      color: var(--fg-dim);
+      text-align: center;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 52px;
+      transform: translateX(-50%);
+      padding: 7px 14px;
+      border: 1.5px solid var(--accent);
+      background: #08090b;
+      color: #fff;
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 700;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.14s ease;
+      z-index: 60;
+    }
+    .toast.show { opacity: 1; }
+
+    .screen.is-embed .embed-hide { display: none; }
+
+    @media (max-width: 1220px) {
+      .screen { padding: 10px 12px 8px; gap: 8px; }
+      .index-grid { gap: 7px; }
+      .screen[data-density="30"] .index-grid { gap: 5px; }
+      .idx-footer { font-size: 11.5px; }
+    }
+  </style>
+</head>
+<body>
+  <svg style="display:none" aria-hidden="true">
+    <symbol id="ic-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.5 6.5h17"/><path d="M9 6.5V4h6v2.5"/><path d="M6 6.5l1 14h10l1-14"/><path d="M10 10.5v6.5M14 10.5v6.5"/></symbol>
+  </svg>
+
+  <div class="screen" id="screen" data-density="12">
+    <header class="idx-header">
+      <div class="head-left">
+        <a class="cam-btn" href="./home.html">← 首頁</a>
+        <span class="mode-pill">INDEX</span>
+        <span class="head-title">待刪除複查 · 2026-06 台南</span>
+        <span class="head-meta" id="head-summary">30 組（50 個檔案 · 742.6 MB）</span>
+      </div>
+
+      <div class="head-right">
+        <div class="density-toggle" role="group" aria-label="索引密度切換">
+          <button class="den-btn active" data-den="12">12 格</button>
+          <button class="den-btn" data-den="30">30 格</button>
+        </div>
+        <button class="cam-btn" id="open-rescue-btn">救回選單 [ENTER]</button>
+        <button class="cam-btn danger" id="open-trash-btn">
+          <svg class="ic"><use href="#ic-trash"/></svg> 全部丟進垃圾桶
+        </button>
+        <a class="cam-btn embed-hide" href="./index.html">總覽</a>
+      </div>
+    </header>
+
+    <main class="grid-area">
+      <div class="index-grid" id="index-grid" aria-label="待刪除縮圖索引"></div>
+    </main>
+
+    <footer class="idx-footer">
+      <div class="sel-readout" id="sel-readout">
+        <span>選中：<strong id="r-name">DSC01201</strong></span>
+        <span id="r-kind" class="hi">JPG＋RAW</span>
+        <span id="r-size">28.2 MB</span>
+        <span id="r-note">當初選「都不留」</span>
+      </div>
+      <div style="color:var(--fg-dim);">◀▶▲▼ 移動橘框　　G 切換 12/30 格　　ENTER 救回選單</div>
+    </footer>
+  </div>
+
+  <!-- 相機選單式救回框（按 Enter 叫出） -->
+  <div class="cam-menu-mask" id="rescue-mask" role="dialog" aria-modal="true" aria-label="救回照片選單">
+    <div class="cam-menu-box">
+      <div class="cam-menu-head">
+        <span>救回照片（重新搬檔）</span>
+        <span id="rm-name" style="color:var(--accent)">DSC01201</span>
+      </div>
+      <div class="cam-menu-preview">
+        <img id="rm-img" src="./sample.jpg" alt="預覽">
+        <div style="font-family:var(--sans); font-size:13px; line-height:1.5;">
+          <div id="rm-kind" style="font-weight:700; color:#fff;">JPG＋RAW（28.2 MB）</div>
+          <div id="rm-reason" style="color:var(--fg-sub); font-size:12px;">目前位於 待刪除/</div>
+        </div>
+      </div>
+      <div class="cam-menu-vertical" id="rescue-opts">
+        <button class="v-opt active" data-ropt="0">
+          <span>救回：留 JPG</span>
+          <span class="sub">JPG → JPG/</span>
+        </button>
+        <button class="v-opt" data-ropt="1">
+          <span>救回：★ 都留</span>
+          <span class="sub">JPG+RAW + 雙精選捷徑</span>
+        </button>
+        <button class="v-opt" data-ropt="2">
+          <span>取消</span>
+          <span class="sub">維持待刪除</span>
+        </button>
+      </div>
+      <div class="cam-menu-hint">▲ ▼ 選擇動作　　ENTER 確定　　ESC 取消</div>
+    </div>
+  </div>
+
+  <!-- 全部丟進垃圾桶相機確認框 -->
+  <div class="cam-menu-mask" id="trash-mask" role="dialog" aria-modal="true" aria-label="全部丟進垃圾桶確認">
+    <div class="cam-menu-box">
+      <div class="cam-menu-head">
+        <span style="color:#ff8a80;">▲ 全部丟進 Google Drive 垃圾桶</span>
+        <span id="tm-cnt" style="color:var(--accent)">30 組</span>
+      </div>
+      <div class="cam-menu-body">
+        確定將 <strong id="tm-detail">30 組（50 個檔案 · 742.6 MB）</strong> 移入垃圾桶，並自動刪除已清空的原始子資料夾嗎？
+        <div class="cam-menu-note">只做移入垃圾桶（trashed），絕不永久刪除；30 天內皆可還原。</div>
+      </div>
+      <div class="cam-menu-horiz">
+        <button class="h-opt" id="tm-opt-0">取消</button>
+        <button class="h-opt active" id="tm-opt-1">確定丟進垃圾桶</button>
+      </div>
+      <div class="cam-menu-hint">◀ ▶ / ▲ ▼ 選擇項目　　ENTER 確定　　ESC 取消</div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      const screen = document.getElementById('screen');
+      const grid = document.getElementById('index-grid');
+      const rescueMask = document.getElementById('rescue-mask');
+      const trashMask = document.getElementById('trash-mask');
+
+      if (new URLSearchParams(location.search).get('embed') === '1') {
+        screen.classList.add('is-embed');
+      }
+
+      const filters = ['none', 'brightness(0.95)', 'contrast(1.06)', 'saturate(0.9)', 'brightness(1.04)', 'contrast(0.94)'];
+      let items = Array.from({ length: 30 }, (_, i) => {
+        const isRawOnly = i % 3 === 1;
+        return {
+          id: i + 1,
+          name: `DSC0${String(1201 + i).padStart(4, '0')}`,
+          kind: isRawOnly ? 'raw' : 'both',
+          mb: isRawOnly ? 21.6 : 28.2,
+          files: isRawOnly ? 1 : 2,
+          star: i === 2 || i === 14 ? 1 : 0,
+          filter: filters[i % filters.length]
+        };
+      });
+
+      let density = 12; // 12 或 30
+      let selIdx = 0;
+      let modalState = null; // null | { type: 'rescue', sel: 0..2 } | { type: 'trash', sel: 0..1 }
+      let toastTimer = null;
+
+      function showToast(msg) {
+        const t = document.getElementById('toast');
+        t.textContent = msg;
+        t.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => t.classList.remove('show'), 1300);
+      }
+
+      function setDensity(d) {
+        density = d;
+        screen.dataset.density = String(d);
+        document.querySelectorAll('[data-den]').forEach((b) => {
+          b.classList.toggle('active', Number(b.dataset.den) === d);
+        });
+        render();
+      }
+
+      function visibleItems() {
+        return items.slice(0, density);
+      }
+
+      function render() {
+        const totalFiles = items.reduce((s, x) => s + x.files, 0);
+        const totalMb = items.reduce((s, x) => s + x.mb, 0);
+        document.getElementById('head-summary').textContent = `${items.length} 組（${totalFiles} 個檔案 · ${totalMb.toFixed(1)} MB）`;
+        document.getElementById('tm-cnt').textContent = `${items.length} 組`;
+        document.getElementById('tm-detail').textContent = `${items.length} 組（${totalFiles} 個檔案 · ${totalMb.toFixed(1)} MB）`;
+
+        const list = visibleItems();
+        if (selIdx >= list.length) selIdx = Math.max(0, list.length - 1);
+
+        grid.innerHTML = '';
+        list.forEach((it, idx) => {
+          const cell = document.createElement('div');
+          cell.className = 'tile' + (idx === selIdx ? ' selected' : '');
+          cell.innerHTML = `
+            <img src="./sample.jpg" style="filter:${it.filter};" alt="${it.name}">
+            <span class="t-seq">${String(idx + 1).padStart(2, '0')}</span>
+            ${it.star ? `<span class="t-star">★${it.star}</span>` : ''}
+            <div class="t-foot">
+              <span>${it.name}</span>
+              <span class="t-kind ${it.kind}">${it.kind === 'both' ? 'JPG+RAW' : '只有RAW'}</span>
+            </div>
+          `;
+          cell.addEventListener('click', () => { selIdx = idx; render(); });
+          cell.addEventListener('dblclick', () => { selIdx = idx; render(); openRescue(); });
+          grid.appendChild(cell);
+        });
+
+        const cur = list[selIdx];
+        if (cur) {
+          document.getElementById('r-name').textContent = cur.name;
+          document.getElementById('r-kind').textContent = cur.kind === 'both' ? 'JPG＋RAW' : '只有 RAW';
+          document.getElementById('r-size').textContent = `${cur.mb.toFixed(1)} MB`;
+          document.getElementById('r-note').textContent = cur.kind === 'both' ? '當初選「都不留」' : '當初選「留 JPG」（僅刪 RAW）';
+        } else {
+          document.getElementById('r-name').textContent = '無待刪除項目';
+          document.getElementById('r-kind').textContent = '—';
+          document.getElementById('r-size').textContent = '0 MB';
+          document.getElementById('r-note').textContent = '已全部清空';
+        }
+      }
+
+      function renderModal() {
+        if (!modalState) return;
+        if (modalState.type === 'rescue') {
+          document.querySelectorAll('[data-ropt]').forEach((b) => {
+            b.classList.toggle('active', Number(b.dataset.ropt) === modalState.sel);
+          });
+        } else if (modalState.type === 'trash') {
+          document.getElementById('tm-opt-0').classList.toggle('active', modalState.sel === 0);
+          document.getElementById('tm-opt-1').classList.toggle('active', modalState.sel === 1);
+        }
+      }
+
+      function openRescue() {
+        const cur = visibleItems()[selIdx];
+        if (!cur) return;
+        modalState = { type: 'rescue', sel: 0 };
+        document.getElementById('rm-name').textContent = cur.name;
+        document.getElementById('rm-img').style.filter = cur.filter;
+        document.getElementById('rm-kind').textContent = `${cur.kind === 'both' ? 'JPG＋RAW' : '只有 RAW'}（${cur.mb.toFixed(1)} MB）`;
+        document.getElementById('rm-reason').textContent = cur.kind === 'both' ? '目前 JPG 與 RAW 均在 待刪除/' : '已留 JPG，目前僅 RAW 在 待刪除/';
+        renderModal();
+        rescueMask.classList.add('open');
+      }
+
+      function openTrash() {
+        if (!items.length) return;
+        modalState = { type: 'trash', sel: 1 };
+        renderModal();
+        trashMask.classList.add('open');
+      }
+
+      function closeModals() {
+        modalState = null;
+        rescueMask.classList.remove('open');
+        trashMask.classList.remove('open');
+      }
+
+      function executeRescue(choice) {
+        const cur = visibleItems()[selIdx];
+        closeModals();
+        if (!cur || choice === 2) return;
+        items = items.filter((x) => x.id !== cur.id);
+        showToast(choice === 0 ? `已救回 ${cur.name} → 留 JPG` : `已救回 ${cur.name} → ★ 都留（已建精選捷徑）`);
+        render();
+      }
+
+      function executeTrash() {
+        const cnt = items.length;
+        closeModals();
+        items = [];
+        render();
+        showToast(`已將 ${cnt} 組移至 Google Drive 垃圾桶並清理空資料夾`);
+      }
+
+      document.querySelectorAll('[data-den]').forEach((b) => b.addEventListener('click', () => setDensity(Number(b.dataset.den))));
+      document.getElementById('open-rescue-btn').addEventListener('click', openRescue);
+      document.getElementById('open-trash-btn').addEventListener('click', openTrash);
+
+      document.querySelectorAll('[data-ropt]').forEach((b) => {
+        b.addEventListener('mouseenter', () => { if (modalState && modalState.type === 'rescue') { modalState.sel = Number(b.dataset.ropt); renderModal(); } });
+        b.addEventListener('click', () => executeRescue(Number(b.dataset.ropt)));
+      });
+
+      document.getElementById('tm-opt-0').addEventListener('mouseenter', () => { if (modalState && modalState.type === 'trash') { modalState.sel = 0; renderModal(); } });
+      document.getElementById('tm-opt-1').addEventListener('mouseenter', () => { if (modalState && modalState.type === 'trash') { modalState.sel = 1; renderModal(); } });
+      document.getElementById('tm-opt-0').addEventListener('click', closeModals);
+      document.getElementById('tm-opt-1').addEventListener('click', executeTrash);
+
+      document.addEventListener('keydown', (e) => {
+        if (modalState) {
+          if (modalState.type === 'rescue') {
+            if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); modalState.sel = (modalState.sel + 2) % 3; renderModal(); }
+            else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); modalState.sel = (modalState.sel + 1) % 3; renderModal(); }
+            else if (e.key === 'Enter') { e.preventDefault(); executeRescue(modalState.sel); }
+            else if (e.key === 'Escape') { e.preventDefault(); closeModals(); }
+          } else if (modalState.type === 'trash') {
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); modalState.sel = 0; renderModal(); }
+            else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); modalState.sel = 1; renderModal(); }
+            else if (e.key === 'Enter') { e.preventDefault(); if (modalState.sel === 1) executeTrash(); else closeModals(); }
+            else if (e.key === 'Escape') { e.preventDefault(); closeModals(); }
+          }
+          return;
+        }
+
+        const list = visibleItems();
+        if (!list.length) return;
+        const cols = density === 30 ? 6 : 4;
+        if (e.key === 'g' || e.key === 'G') { e.preventDefault(); setDensity(density === 12 ? 30 : 12); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); selIdx = (selIdx + 1) % list.length; render(); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); selIdx = (selIdx - 1 + list.length) % list.length; render(); }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); selIdx = Math.min(list.length - 1, selIdx + cols); render(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); selIdx = Math.max(0, selIdx - cols); render(); }
+        else if (e.key === 'Enter') { e.preventDefault(); openRescue(); }
+      });
+
+      function applyHash() {
+        const h = location.hash.replace('#', '');
+        closeModals();
+        if (h === '30') setDensity(30);
+        else if (h === 'rescue') { setDensity(12); openRescue(); }
+        else if (h === 'trash') { setDensity(12); openTrash(); }
+        else setDensity(12);
+      }
+      window.addEventListener('hashchange', applyHash);
+      applyHash();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>任務 008 總覽：方向 A 原生機背精進設計稿</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --card: #0b0c0f;
+      --border: #2e323a;
+      --border-hi: #666c78;
+      --fg: #ffffff;
+      --fg-sub: #c0c6cf;
+      --fg-dim: #7f8590;
+      --accent: #ff8c00;
+      --star: #ffd400;
+      --mono: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', ui-monospace, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #000;
+      color: var(--fg);
+      font-family: var(--sans);
+      line-height: 1.55;
+      padding: 24px 28px 48px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+    .container {
+      max-width: 1380px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .hero {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      flex-wrap: wrap;
+      border-bottom: 2px solid var(--accent);
+      padding-bottom: 16px;
+    }
+
+    .hero-tag {
+      display: inline-block;
+      background: var(--accent);
+      color: #000;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 2px 9px;
+      margin-bottom: 8px;
+    }
+
+    .hero h1 { font-size: 24px; font-weight: 700; }
+    .hero p { font-size: 13.5px; color: var(--fg-sub); margin-top: 6px; max-width: 780px; }
+
+    .vp-switch {
+      display: inline-flex;
+      align-items: center;
+      border: 1.5px solid #4a4f5a;
+      background: #0b0c0f;
+    }
+
+    .vp-btn {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border: none;
+      background: transparent;
+      color: var(--fg-sub);
+      cursor: pointer;
+    }
+    .vp-btn.active { background: var(--accent); color: #000; }
+
+    /* 推薦理由框（相機硬派風格） */
+    .rec-panel {
+      border: 2px solid var(--accent);
+      background: #0d0a05;
+      padding: 16px 20px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 16px;
+      align-items: center;
+    }
+
+    .rec-title { font-size: 15.5px; font-weight: 700; color: var(--accent); margin-bottom: 5px; }
+    .rec-text { font-size: 13.5px; color: #e2e6ec; }
+
+    .cta-btn {
+      display: inline-block;
+      padding: 9px 16px;
+      background: var(--accent);
+      color: #000;
+      font-size: 13px;
+      font-weight: 700;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .cta-btn:hover { filter: brightness(1.1); }
+
+    .sec-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      border-bottom: 1px solid #262a31;
+      padding-bottom: 8px;
+      margin-bottom: 14px;
+    }
+    .sec-head h2 { font-size: 17px; font-weight: 700; }
+    .sec-head span { font-size: 12px; color: var(--fg-dim); }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      display: flex;
+      flex-direction: column;
+    }
+    .card:hover { border-color: var(--border-hi); }
+    .card.is-rec { border: 2px solid var(--accent); }
+
+    .preview-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      background: #000;
+      overflow: hidden;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .preview-box iframe {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 1440px;
+      height: 900px;
+      border: 0;
+      transform-origin: 0 0;
+      pointer-events: none;
+    }
+
+    .preview-hover {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+      padding: 10px;
+      text-decoration: none;
+      background: linear-gradient(180deg, transparent 70%, rgba(0, 0, 0, 0.55) 100%);
+      opacity: 0;
+      transition: opacity 0.14s ease;
+    }
+    .preview-box:hover .preview-hover { opacity: 1; }
+    .open-tag { background: var(--accent); color: #000; font-size: 12px; font-weight: 700; padding: 4px 10px; }
+
+    .card-body {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+    }
+
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-title { font-size: 16px; font-weight: 700; }
+
+    .pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border: 1px solid #525864;
+      color: var(--fg-sub);
+    }
+    .pill.rec { border-color: var(--accent); background: var(--accent); color: #000; }
+
+    .card-desc { font-size: 13px; color: var(--fg-sub); flex: 1; }
+
+    .state-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .st-btn {
+      font-family: var(--sans);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border: 1px solid #3c414b;
+      background: #050607;
+      color: var(--fg-sub);
+      cursor: pointer;
+    }
+    .st-btn:hover, .st-btn.active { border-color: var(--accent); background: var(--accent); color: #000; }
+
+    .card-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid #22262d;
+      padding-top: 8px;
+      font-size: 12px;
+    }
+    .card-foot a { color: var(--accent); font-weight: 700; text-decoration: none; }
+    .card-foot a:hover { text-decoration: underline; }
+
+    .footer {
+      border-top: 1px solid #262a31;
+      padding-top: 14px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--fg-dim);
+    }
+
+    @media (max-width: 960px) {
+      .grid-2 { grid-template-columns: 1fr; }
+      .rec-panel { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="hero">
+      <div>
+        <span class="hero-tag mono">TASK 008 · DIRECTION A REFINEMENTS</span>
+        <h1>方向 A（原生機背 LCD）精進設計稿總覽</h1>
+        <p>
+          全面落實五大精進：多向細黑描邊＋極淡邊緣暗角可讀性、自繪統一單色相機 SVG 圖示（播放／保護鎖／星等／記憶卡／電池／畫質／資料夾／垃圾桶）、主次資訊層級、0.4 秒不擋連按的圖示回饋動畫、以及鍵盤可操作的橘色反白相機確認選單。
+        </p>
+      </div>
+
+      <div class="vp-switch" aria-label="縮圖視口尺寸切換">
+        <button class="vp-btn active" data-vp="desktop">1440×900 桌機</button>
+        <button class="vp-btn" data-vp="ipad">1180×820 iPad</button>
+      </div>
+    </header>
+
+    <!-- 推薦建議 -->
+    <section class="rec-panel" aria-label="推薦建議">
+      <div>
+        <div class="rec-title">★ 推薦首選：A3（原生機背＋按 M 叫出相機分頁選單）</div>
+        <div class="rec-text">
+          平常看圖時，A3 與 A1 完全一樣保持 100% 滿版 3:2 照片與極簡四角 OSD，視覺零多餘雜訊；需要返回首頁、切去待刪除索引牆、開關暗角／星號確認，或臨時查快捷鍵指南時，按一下 <strong class="mono">M</strong> 鍵就能叫出原汁原味的相機分頁選單，不用在主畫面上硬塞一堆導覽按鈕。如果非常介意任何文字壓在照片邊緣上，<strong>A2（資訊收於黑邊）</strong>則是最純粹的零遮擋選擇。
+        </div>
+      </div>
+      <a class="cta-btn" href="./a3-sort.html">開啟 A3 體驗 →</a>
+    </section>
+
+    <!-- 區塊一：四種 A 變化（A1 ~ A4） -->
+    <section>
+      <div class="sec-head">
+        <h2>一、分類畫面四種 A 變化（皆支援 D 鍵三態、←↑→Z 極速回饋、鍵盤確認框）</h2>
+        <span>點卡片下方按鈕可即時在縮圖中比較各種狀態</span>
+      </div>
+
+      <div class="grid-2">
+        <!-- A1 -->
+        <article class="card">
+          <div class="preview-box">
+            <iframe id="f-a1" src="./a1-sort.html?embed=1#info" title="A1 預覽"></iframe>
+            <a class="preview-hover" href="./a1-sort.html"><span class="open-tag">開啟 A1 互動版 →</span></a>
+          </div>
+          <div class="card-body">
+            <div class="card-head">
+              <h3 class="card-title">A1：原生機背精進版</h3>
+              <span class="pill mono">CLASSIC A</span>
+            </div>
+            <p class="card-desc">
+              最忠實保留任務 007 方向 A 的滿版 3:2 樣貌，加入細黑描邊＋柔和邊緣暗角提升亮部可讀性、換上全套單色相機 SVG 圖示、0.4 秒極速回饋與橘色反白確認選單。
+            </p>
+            <div class="state-row" data-target="f-a1" data-base="./a1-sort.html?embed=1">
+              <button class="st-btn active" data-hash="#info">資訊</button>
+              <button class="st-btn" data-hash="#detail">詳細(直方圖)</button>
+              <button class="st-btn" data-hash="#clean">無資訊</button>
+              <button class="st-btn" data-hash="#guard">左滑確認框</button>
+              <button class="st-btn" data-hash="#error">同步錯誤框</button>
+            </div>
+            <div class="card-foot">
+              <span class="mono" style="color:var(--fg-dim)">a1-sort.html</span>
+              <a href="./a1-sort.html">開啟設計稿 →</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- A2 -->
+        <article class="card">
+          <div class="preview-box">
+            <iframe id="f-a2" src="./a2-sort.html?embed=1#info" title="A2 預覽"></iframe>
+            <a class="preview-hover" href="./a2-sort.html"><span class="open-tag">開啟 A2 互動版 →</span></a>
+          </div>
+          <div class="card-body">
+            <div class="card-head">
+              <h3 class="card-title">A2：資訊置於黑邊（照片零遮擋）</h3>
+              <span class="pill mono">LETTERBOX</span>
+            </div>
+            <p class="card-desc">
+              將 OSD 全部收進上下極薄黑邊（36px／42px）與 1440×900 兩側黑邊裡，讓 3:2 照片 100% 不被任何文字覆蓋；在 1180×820 iPad 橫向時自動收起側邊鍵，維持 1125×750 大圖呈現。
+            </p>
+            <div class="state-row" data-target="f-a2" data-base="./a2-sort.html?embed=1">
+              <button class="st-btn active" data-hash="#info">資訊</button>
+              <button class="st-btn" data-hash="#detail">詳細(直方圖)</button>
+              <button class="st-btn" data-hash="#clean">無資訊</button>
+              <button class="st-btn" data-hash="#guard">左滑確認框</button>
+              <button class="st-btn" data-hash="#error">同步錯誤框</button>
+            </div>
+            <div class="card-foot">
+              <span class="mono" style="color:var(--fg-dim)">a2-sort.html</span>
+              <a href="./a2-sort.html">開啟設計稿 →</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- A3（推薦） -->
+        <article class="card is-rec">
+          <div class="preview-box">
+            <iframe id="f-a3" src="./a3-sort.html?embed=1#menu" title="A3 預覽"></iframe>
+            <a class="preview-hover" href="./a3-sort.html"><span class="open-tag">開啟 A3 互動版 →</span></a>
+          </div>
+          <div class="card-body">
+            <div class="card-head">
+              <h3 class="card-title">A3：原生機背＋相機分頁選單（按 M）</h3>
+              <span class="pill rec">★ 推薦首選</span>
+            </div>
+            <p class="card-desc">
+              平常與 A1 同樣純淨滿版；按 <span class="mono">M</span> 鍵即時叫出相機四分頁選單（回首頁／待刪除複查／顯示設定／說明），內含相機說明指南樣式的完整快捷鍵總表。
+            </p>
+            <div class="state-row" data-target="f-a3" data-base="./a3-sort.html?embed=1">
+              <button class="st-btn" data-hash="#info">平常看圖</button>
+              <button class="st-btn active" data-hash="#menu">選單 [M]</button>
+              <button class="st-btn" data-hash="#help">說明指南</button>
+              <button class="st-btn" data-hash="#detail">詳細</button>
+              <button class="st-btn" data-hash="#guard">確認框</button>
+            </div>
+            <div class="card-foot">
+              <span class="mono" style="color:var(--fg-dim)">a3-sort.html</span>
+              <a href="./a3-sort.html">開啟設計稿 →</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- A4 -->
+        <article class="card">
+          <div class="preview-box">
+            <iframe id="f-a4" src="./a4-sort.html?embed=1#info" title="A4 預覽"></iframe>
+            <a class="preview-hover" href="./a4-sort.html"><span class="open-tag">開啟 A4 互動版 →</span></a>
+          </div>
+          <div class="card-body">
+            <div class="card-head">
+              <h3 class="card-title">A4：原生機背＋底部連拍導覽槽</h3>
+              <span class="pill mono">FILMSTRIP</span>
+            </div>
+            <p class="card-desc">
+              <strong>第四種變化特色：</strong>在純黑機背底部加入 7 格 3:2 微縮圖連拍軌，正中橘框鎖定目前照片並直接標記前幾張的決定軌跡（★／JPG／✕），挑選連拍組時能秒速對照前後張。
+            </p>
+            <div class="state-row" data-target="f-a4" data-base="./a4-sort.html?embed=1">
+              <button class="st-btn active" data-hash="#info">資訊+導覽槽</button>
+              <button class="st-btn" data-hash="#detail">詳細(直方圖)</button>
+              <button class="st-btn" data-hash="#clean">無資訊</button>
+              <button class="st-btn" data-hash="#guard">左滑確認框</button>
+            </div>
+            <div class="card-foot">
+              <span class="mono" style="color:var(--fg-dim)">a4-sort.html</span>
+              <a href="./a4-sort.html">開啟設計稿 →</a>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 區塊二：全套方向 A 配套畫面 -->
+    <section>
+      <div class="sec-head">
+        <h2>二、方向 A 配套完整流程（放大檢視／首頁／待刪除索引／分類完成）</h2>
+        <span>全數沿用 A1 純黑直角、單色相機圖示與橘色反白鍵盤選單規範</span>
+      </div>
+
+      <div class="grid-2">
+        <!-- 放大檢視 -->
+        <article class="card">
+          <div class="preview-box">
+            <iframe src="./zoom.html?embed=1" title="放大檢視預覽"></iframe>
+            <a class="preview-hover" href="./zoom.html"><span class="open-tag">開啟放大檢視 →</span></a>
+          </div>
+          <div class="card-body">
+            <div class="card-head">
+              <h3 class="card-title">放大檢視（按 F 看原圖）</h3>
+              <span class="pill mono">ZOOM ×4.0</span>
+            </div>
+            <p class="card-desc">
+              支援滑鼠拖曳平移、滾輪與快捷倍率（×1.0～×8.0）縮放；右下角內建精準 3:2 位置小地圖，即時以橘框標示目前對焦檢視區並可直接點拖小地圖跳轉。
+            </p>
+            <div class="card-foot">
+              <span class="mono" style="color:var(--fg-dim)">zoom.html</span>
+              <a href="./zoom.html">開啟設計稿 →</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- 首頁 -->
+        <article class="card">
+          <div class="preview-box">
+            <iframe src="./home.html?embed=1" title="首頁預覽"></iframe>
+            <a class="preview-hover" href="./home.html"><span class="open-tag">開啟首頁 →</span></a>
+          </div>
+          <div class="card-body">
+            <div class="card-head">
+              <h3 class="card-title">首頁：相機資料夾選擇</h3>
+              <span class="pill mono">FOLDER LIST</span>
+            </div>
+            <p class="card-desc">
+              純黑相機選單清單，一行一個匯入資料夾、選中行以橘框與橘色左標鎖定（支援 ▲▼＋Enter）；右側同步顯示 3:2 預覽、剩餘張數、待刪除組數與預計可省容量。
+            </p>
+            <div class="card-foot">
+              <span class="mono" style="color:var(--fg-dim)">home.html</span>
+              <a href="./home.html">開啟設計稿 →</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- 待刪除複查 -->
+        <article class="card">
+          <div class="preview-box">
+            <iframe id="f-rev" src="./review.html?embed=1#12" title="待刪除複查預覽"></iframe>
+            <a class="preview-hover" href="./review.html"><span class="open-tag">開啟複查索引 →</span></a>
+          </div>
+          <div class="card-body">
+            <div class="card-head">
+              <h3 class="card-title">待刪除複查：相機索引顯示（12 / 30 格）</h3>
+              <span class="pill mono">INDEX 12/30</span>
+            </div>
+            <p class="card-desc">
+              按 <span class="mono">G</span> 鍵一鍵切換 12 格（4×3）與 30 格（6×5）兩種 3:2 高密度索引顯示；橘框方向鍵移動，按 <span class="mono">Enter</span> 叫出相機選單式救回框（留 JPG／★ 都留／取消）。
+            </p>
+            <div class="state-row" data-target="f-rev" data-base="./review.html?embed=1">
+              <button class="st-btn active" data-hash="#12">12 格</button>
+              <button class="st-btn" data-hash="#30">30 格</button>
+              <button class="st-btn" data-hash="#rescue">救回選單</button>
+              <button class="st-btn" data-hash="#trash">垃圾桶確認框</button>
+            </div>
+            <div class="card-foot">
+              <span class="mono" style="color:var(--fg-dim)">review.html</span>
+              <a href="./review.html">開啟設計稿 →</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- 分類完成 -->
+        <article class="card">
+          <div class="preview-box">
+            <iframe src="./complete.html?embed=1" title="分類完成預覽"></iframe>
+            <a class="preview-hover" href="./complete.html"><span class="open-tag">開啟完成頁 →</span></a>
+          </div>
+          <div class="card-body">
+            <div class="card-head">
+              <h3 class="card-title">分類完成摘要</h3>
+              <span class="pill mono">SUMMARY</span>
+            </div>
+            <p class="card-desc">
+              純黑相機結算視窗，以四格等寬儀表與比例條呈現金次分類成果與預計釋放 GB 數，底部雙選項支援 ◀▶ 橘色反白切換並按 Enter 進入複查或回首頁。
+            </p>
+            <div class="card-foot">
+              <span class="mono" style="color:var(--fg-dim)">complete.html</span>
+              <a href="./complete.html">開啟設計稿 →</a>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <footer class="footer mono">
+      <span>照片去留分類器 · docs/design/008-camera-ui-a/（任務 007 檔案完整保留不動）</span>
+      <span>示範照片 sample.jpg 僅存本機（.gitignore），未納入版本控制</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      let vw = 1440, vh = 900;
+
+      function rescale() {
+        document.querySelectorAll('.preview-box').forEach((box) => {
+          const ifr = box.querySelector('iframe');
+          if (!ifr) return;
+          box.style.aspectRatio = `${vw} / ${vh}`;
+          ifr.style.width = `${vw}px`;
+          ifr.style.height = `${vh}px`;
+          ifr.style.transform = `scale(${box.clientWidth / vw})`;
+        });
+      }
+
+      document.querySelectorAll('.state-row').forEach((row) => {
+        const target = document.getElementById(row.dataset.target);
+        const base = row.dataset.base;
+        row.querySelectorAll('.st-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            row.querySelectorAll('.st-btn').forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+            if (target) target.src = base + btn.dataset.hash;
+          });
+        });
+      });
+
+      document.querySelectorAll('[data-vp]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-vp]').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          if (btn.dataset.vp === 'ipad') { vw = 1180; vh = 820; }
+          else { vw = 1440; vh = 900; }
+          rescale();
+        });
+      });
+
+      window.addEventListener('resize', rescale);
+      rescale();
+    })();
+  </script>
+</body>
+</html>
