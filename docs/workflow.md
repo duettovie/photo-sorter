@@ -1,4 +1,6 @@
-# 開發流程：Claude 規劃、Gemini（agy）實作
+# 開發流程：Claude 規劃，兩邊分工實作
+
+分工原則見 `AGENTS.md`「分工」。Claude 自己做的部分走同樣的流程，分支用 `claude/NNN-<短名>`，步驟 5 改由 agy 審查，合格後仍由 Claude 合併。
 
 這個專案沿用 `~/Projects/library/docs/workflow.md` 的流程。下面只寫不一樣的地方和重點。
 
